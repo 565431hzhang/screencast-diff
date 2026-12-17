@@ -156,7 +156,26 @@ small { color: var(--muted); }
 #pick-sidecar span, #track-chosen { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 #track-name { overflow-wrap: anywhere; }
 #track-info { margin: 6px 0 14px; font-size: 14px; color: var(--muted); }
-#track-modal .foot { margin-top: 16px; }
+#track-modal .foot { margin-top: 16px; flex-wrap: wrap; }
+.speech-option { padding: 13px 0; border-block: 1px solid var(--rule); margin-top: 12px; }
+.speech-option label, .speech-controls, .speech-title { display: flex; align-items: center; gap: 9px; }
+.speech-option label { font-size: 14px; cursor: pointer; }
+.speech-option input { margin: 0; width: 17px; height: 17px; accent-color: var(--blue); }
+.speech-option small { display: block; margin-top: 5px; }
+#auto-speech small { padding-left: 26px; }
+#speech-panel { border: 1px solid #bedfdb; background: #f0fbf9; border-radius: 10px; padding: 15px; }
+.speech-title { font-weight: 600; color: #125e58; }
+.speech-controls { margin-top: 13px; justify-content: space-between; flex-wrap: wrap; }
+.speech-controls select { flex: 1; min-width: 100px; }
+#speech-progress { margin: 12px 0 2px; width: 100%; accent-color: #14776d; }
+#speech-message:not(:empty) { margin-top: 8px; font-size: 14px; }
+#speech-message.failed { color: #942e3f; }
+#manual-label { margin: 16px 0 8px; display: block; }
+#export-track { color: var(--blue); font-weight: 550; text-decoration: none; }
+#export-track:hover { text-decoration: underline; }
+#track-summary { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+#track-summary strong { flex: 1; }
+#track-summary a { font-size: 14px; }
 #save-track { margin-left: auto; }
 .track-button.attached { color: #12645e; background: #e3f7f3; }
 #toast { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); padding: 11px 20px; border-radius: 8px; box-shadow: 0 4px 18px #16254320; background: var(--ink); color: white; font-size: 14px; width: max-content; max-width: 90vw; z-index: 5; }

@@ -10,7 +10,7 @@ import av
 from flask import Flask, Response, abort, request, send_file
 from werkzeug.exceptions import HTTPException
 
-from . import subtitles
+from . import speech, speech_model, subtitles
 from .demo import DEMO_SUBTITLES, make_demo
 from .library import Library
 from .media import ScreenReader
@@ -21,21 +21,15 @@ MAX_REQUEST = MAX_UPLOAD + subtitles.MAX_BYTES + 1024**2  # Video, optional trac
 TYPES = {'.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mkv': 'video/x-matroska'}
 
 
-def worker(library, jobs):
-    reader = None
-
-    def recognize(image):
-        nonlocal reader
-        if reader is None:
-            reader = ScreenReader()
-        return reader(image)
-
+def worker(jobs, process):
     while True:
-        video_id = jobs.get()
+        job_id = jobs.get()
         try:
-            library.process(video_id, recognize)
+            process(job_id)
+        except (speech.SpeechError, speech_model.ModelError) as error:
+            logging.info('Speech job %s: %s', job_id, error)
         except Exception:
-            logging.exception('Indexing video %s failed', video_id)
+            logging.exception('Background job %s failed', job_id)
         finally:
             jobs.task_done()
 
@@ -45,10 +39,23 @@ def create_app(root, *, start_worker=True):
     app.config['MAX_CONTENT_LENGTH'] = MAX_REQUEST
     library = Library(root)
     jobs = queue.Queue()
+    speech_jobs = queue.Queue()
     if start_worker:
+        reader = None
+
+        def recognize(image):
+            nonlocal reader
+            if reader is None:
+                reader = ScreenReader()
+            return reader(image)
+
         for video_id in library.pending():
             jobs.put(video_id)
-        threading.Thread(target=worker, args=(library, jobs), daemon=True).start()
+        for job_id in library.pending_speech():
+            speech_jobs.put(job_id)
+        # A long transcription or first-time download must not block OCR.
+        threading.Thread(target=worker, args=(jobs, lambda vid: library.process(vid, recognize)), daemon=True).start()
+        threading.Thread(target=worker, args=(speech_jobs, library.run_speech), daemon=True).start()
 
     @app.before_request
     def same_site():
@@ -82,7 +89,27 @@ def create_app(root, *, start_worker=True):
 
     @app.get('/api/videos')
     def videos():
-        return {'videos': library.videos()}
+        return {'videos': library.videos(), 'speech_model': speech_model.present(library.root)}
+
+    @app.post('/api/videos/<int:video_id>/transcription')
+    def transcribe(video_id):
+        try:
+            job_id = library.queue_speech(video_id, request.form.get('language', 'auto'),
+                                          download=request.form.get('download') == '1')
+        except FileNotFoundError:
+            abort(404)
+        except BlockingIOError:
+            abort(409)
+        except ValueError:
+            abort(400)
+        speech_jobs.put(job_id)
+        return {'id': job_id}, 202
+
+    @app.delete('/api/videos/<int:video_id>/transcription/<int:job_id>')
+    def cancel_transcription(video_id, job_id):
+        if not library.cancel_speech(video_id, job_id):
+            abort(409)
+        return '', 204
 
     def read_subtitles():
         file = request.files.get('subtitles')
@@ -124,7 +151,16 @@ def create_app(root, *, start_worker=True):
             abort(413)
         file.stream.seek(0)
         cues = read_subtitles() if 'subtitles' in request.files else None
-        return enqueue(file.stream, file.filename, request.form.get('interval', 1000, type=int), cues)
+        result, status = enqueue(file.stream, file.filename, request.form.get('interval', 1000, type=int), cues)
+        if not cues and request.form.get('transcribe') == '1':
+            try:
+                job_id = library.queue_speech(result['id'], download=request.form.get('download') == '1')
+            except (FileExistsError, BlockingIOError):
+                pass  # A duplicate upload retains its track or current job.
+            else:
+                speech_jobs.put(job_id)
+                result['speech_id'] = job_id
+        return result, status
 
     @app.post('/api/demo')
     def demo():

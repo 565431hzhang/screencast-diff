@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-from . import subtitles
+from . import speech, speech_model, subtitles
 from .demo import DEMO_SUBTITLES, make_demo
 from .library import Library
 from .media import ScreenReader
@@ -22,11 +22,37 @@ def main():
     attach.add_argument('video_id', type=int)
     attach.add_argument('path', type=Path)
     attach.add_argument('--replace', action='store_true', help='Replace an existing subtitle track')
+    commands.add_parser('speech-model', help='Download and verify the 190 MB multilingual Whisper model')
+    transcribe = commands.add_parser('transcribe', help='Generate searchable subtitles from a recording without a track')
+    transcribe.add_argument('video_id', type=int)
+    transcribe.add_argument('--language', choices=speech.LANGUAGES, default='auto')
+    transcribe.add_argument('--download-model', action='store_true', help='Fetch the model if not already installed')
     search = commands.add_parser('search', help='Find screen text or subtitles across recordings')
     search.add_argument('query')
     search.add_argument('--source', choices=['all', 'screen', 'subtitles'], default='all')
     args = parser.parse_args()
     library = Library(args.data)
+    if args.command in ('speech-model', 'transcribe'):
+        try:
+            if args.command == 'speech-model':
+                print('Verified:', speech_model.prepare(library.root, download=True))
+                return
+            job = library.queue_speech(args.video_id, args.language, download=args.download_model)
+            try:
+                count = library.run_speech(job)
+            except KeyboardInterrupt:
+                library.cancel_speech(args.video_id, job)
+                raise
+            print(f'Generated {count} subtitle cue(s) for video {args.video_id}')
+        except (speech.SpeechError, speech_model.ModelError) as error:
+            message = {'noAudio': 'No audio track in the recording', 'noSpeech': 'No speech detected',
+                       'modelMissing': 'Run the speech-model command or pass --download-model',
+                       'modelInvalid': 'Model verification failed. Run the speech-model command again',
+                       'downloadFailed': 'Could not download the speech model. Check the connection and retry'}
+            parser.error(message.get(str(error), 'Transcription failed'))
+        except (ValueError, OSError) as error:
+            parser.error(str(error))
+        return
     if args.command == 'search':
         names = {v['id']: v['name'] for v in library.videos()}
         offset = 0

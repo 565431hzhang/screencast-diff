@@ -90,6 +90,10 @@
       <button class="icon-button" id="clear-sidecar" data-icon="close" hidden></button>
     </div>
     <small id="batch-hint" data-label="batchHint" hidden></small>
+    <div id="auto-speech" class="speech-option">
+      <label><input id="transcribe-import" type="checkbox"><span data-label="speechImport"></span></label>
+      <small id="import-model-info"></small>
+    </div>
     <label class="interval"><span data-label="interval"></span><select id="interval"></select></label>
     <div class="foot"><button class="quiet" id="another-demo" data-icon="play" data-label="demo"></button><button id="upload" class="primary" data-label="start" disabled></button></div>
     <div class="upload-info" id="upload-info" role="status"></div>
@@ -100,8 +104,22 @@
   </dialog>
   <dialog id="track-modal" aria-labelledby="track-heading">
     <div class="dialog-head"><h2 id="track-heading" data-label="subtitles"></h2><button data-close data-icon="close" class="quiet"></button></div>
-    <strong id="track-name"></strong>
+    <div id="track-summary"><strong id="track-name"></strong><a id="export-track" data-label="exportTrack" hidden></a></div>
     <p id="track-info"></p>
+    <section id="speech-panel" class="speech-option" hidden>
+      <div class="speech-title" data-icon="voice" data-label="generated"></div>
+      <small id="model-info"></small>
+      <div id="speech-message" role="status"></div>
+      <progress id="speech-progress" max="100" aria-labelledby="speech-message" hidden></progress>
+      <div class="speech-controls">
+        <select id="speech-language">
+          <option value="auto" data-label="auto"></option>
+          <option value="zh">中文</option><option value="en">English</option>
+        </select>
+        <button id="transcribe" class="primary"></button>
+      </div>
+    </section>
+    <small id="manual-label" data-label="importInstead" hidden></small>
     <label class="drop"><span data-icon="subtitles"></span><strong id="track-chosen" data-label="chooseTrack"></strong><small>SRT / WebVTT · UTF-8 · 2 MB</small><input type="file" id="track-file" accept=".srt,.vtt"></label>
     <div class="foot"><button class="quiet" id="remove-track" data-label="removeTrack"></button><button class="primary" id="save-track" disabled></button></div>
   </dialog>

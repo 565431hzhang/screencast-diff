@@ -1,8 +1,8 @@
 # Screencast Diff
 
-Find **what was on screen**, even when it was never spoken. Search code, configuration values and UI text alongside timed subtitles in local recordings. Recognition runs on your machine using the Chinese/English models packaged with RapidOCR.
+Find **what was on screen**, even when it was never spoken. Search code, configuration values and UI text alongside spoken explanations. RapidOCR reads the screen and an optional Whisper model transcribes the audio on your machine.
 
-用画面文字和讲解字幕检索本地录屏。记得命令就查代码，只记得讲解内容就查字幕，再跳回对应的操作。
+用画面文字和讲解内容检索本地录屏。记得命令就查代码，只记得讲解内容就查字幕。没有字幕的录屏也能在本机转写，再跳回对应的操作。
 
 ## Run with Docker Compose
 
@@ -33,6 +33,17 @@ Try the demo and search for `upload limit`. The subtitle starts at **00:06.500**
 
 **字幕检索**：试用示例后搜索「上传限制」，点「从此处播放」会从 `00:06.500` 开始。可按「全部 / 画面 / 字幕」筛选。导入时可选一个 UTF-8 编码的 SRT 或 WebVTT 文件（最大 2 MiB）；批量导入按同名文件配对。已导入的录屏可在「录屏库」点击字幕图标添加、替换或移除字幕。重新识别画面会保留字幕。
 
+## Transcribe a recording on your machine
+
+In **Import**, enable **Transcribe recordings without subtitles**. For an existing video, open **Library**, click the subtitles icon and choose **Transcribe audio**. Auto-detection is the default. You can also select Chinese or English there. Use **Download VTT** to save a copy of the finished track.
+
+- The first request downloads the [multilingual Whisper small Q5_1 model](https://huggingface.co/ggerganov/whisper.cpp/blob/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin) (190 MB, MIT) and verifies its SHA-256. Subsequent transcriptions run offline on CPU via [pywhispercpp](https://github.com/absadiki/pywhispercpp). The video and audio stay on your machine.
+- The first audio track is decoded in short windows. Search the finished transcript under **Subtitles**. Timestamps are estimates relative to the video, including any delay before audio begins. The built-in demo uses a supplied track and has no audio.
+- OCR and transcription run in separate queues. You can cancel transcription from the subtitles dialog. Importing a file takes priority over a pending transcription. Existing subtitles are kept. To generate a new version, download the current track first, then remove it from the library.
+- For offline setup, place the verified file at `data/models/ggml-small-q5_1.bin` before starting, or run `python -m screencast speech-model` while connected. Compose stores the model in the recordings volume under `/app/data/models/`.
+
+**本地语音转写**。导入时勾选「为没有字幕的录屏转写语音」，或在「录屏库」点击字幕图标，选择「转写语音」。首次使用下载约 190 MB 的多语言模型，之后可离线使用。默认自动检测讲解语言，也可在录屏库指定中文或英文。转写完成后可搜索讲解、跳转播放或下载 VTT 字幕。手动导入的字幕优先保留。
+
 ## Run with Python or use the CLI
 
 Use Python **3.12** in a virtual environment. No external FFmpeg executable or hosted model key is required.
@@ -52,6 +63,15 @@ python -m screencast index recording.mp4 --interval-ms 1000 --subtitles recordin
 ```
 
 To attach a track to an existing video, use the `id` printed by `index`, for example `python -m screencast subtitles 1 lesson.vtt`. Add `--replace` to replace the current track. Search accepts `--source all`, `--source screen` and `--source subtitles`.
+
+To transcribe an indexed recording without subtitles, use the same video ID:
+
+```sh
+python -m screencast transcribe 1 --download-model
+python -m screencast search "upload limit" --source subtitles
+```
+
+Omit `--download-model` to require an existing local model. Use `--language zh` or `--language en` to specify the language instead of detecting it.
 
 The demo renders and indexes a short Nginx recording. Use `python -m screencast --data /path/to/library search nginx` for a different library. `index` copies the file under `data/` and stores changed frames and recognized text in SQLite. Reimporting the same content in the CLI rebuilds its index. Supported containers: MP4, MOV, WebM and MKV.
 

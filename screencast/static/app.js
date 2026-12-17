@@ -10,6 +10,9 @@ let frame, active = -1, mode = 'text', more = false;
 let searchId = 0, selectionId = 0, refreshId = 0, filterTimer, pollTimer, toastTimer;
 const byId = id => videos.find(v => v.id === id);
 const busy = v => ['queued', 'indexing'].includes(v.state);
+const speaking = v => ['queued', 'downloading', 'transcribing'].includes(v.speech_state);
+const trackModal = $('#track-modal');
+let modelReady = false;
 
 function toast(message) {
   const node = $('#toast');
@@ -91,13 +94,24 @@ function status(v) {
   if (v.state === 'indexing' && v.duration_ms) return `${t(v.state)} ${Math.min(99, Math.floor(100 * v.progress_ms / v.duration_ms))}%`;
   return t(v.state);
 }
+function speechStatus(v) {
+  if (v.speech_state === 'failed') return t(v.speech_error || 'speechFailed');
+  if (v.speech_state === 'queued') return t('speechQueued');
+  return `${t(v.speech_state)} ${v.speech_percent}%`;
+}
 function drawJobs() {
-  const job = videos.find(v => v.state === 'indexing') || videos.find(busy) || videos.find(v => v.state === 'failed');
+  const audio = videos.find(speaking);
+  const job = audio || videos.find(v => v.state === 'indexing') || videos.find(busy) || videos.find(v => v.state === 'failed');
   $('#jobs').hidden = !job;
   if (job) {
-    $('#jobs').textContent = `${status(job)}   ${job.name}`;
-    $('#jobs').classList.toggle('failed', job.state === 'failed');
+    $('#jobs').textContent = `${audio ? speechStatus(job) : status(job)}   ${job.name}`;
+    $('#jobs').classList.toggle('failed', !audio && job.state === 'failed');
   }
+}
+function recordStatus(v) {
+  const base = `${status(v)} · ${clock(v.duration_ms)} · ${(v.size / 1048576).toFixed(2)} MB`;
+  if (v.subtitles) return `${base} · ${v.subtitles} ${t('trackCount')}${v.speech_state === 'ready' ? ' · ' + t('generated') : ''}`;
+  return v.speech_state ? `${base} · ${speechStatus(v)}` : base;
 }
 function showLibrary() {
   $('#videos').replaceChildren();
@@ -111,12 +125,11 @@ function showLibrary() {
       query.value = '';
       search();
     };
-    const line = el('small', 'state', `${status(v)} · ${clock(v.duration_ms)} · ${(v.size / 1048576).toFixed(2)} MB`);
+    const line = el('small', 'state', recordStatus(v));
     line.dataset.video = v.id;
     info.append(open, line);
-    if (v.subtitles) line.append(` · ${v.subtitles} ${t('trackCount')}`);
     const track = el('button', 'icon-button track-button');
-    title(track, v.subtitles ? 'subtitles' : 'addTrack');
+    title(track, v.subtitles || speaking(v) ? 'subtitles' : 'addTrack');
     track.append(icon('subtitles'));
     track.classList.toggle('attached', !!v.subtitles);
     track.onclick = () => manageTrack(v);
@@ -161,18 +174,62 @@ function showLibrary() {
   }
   if (!library.open) library.showModal();
 }
+function updateTrackPanel(video) {
+  const active = speaking(video);
+  const generated = video.speech_state === 'ready';
+  const needModel = !modelReady || video.speech_error === 'modelInvalid';
+  const exportTrack = $('#export-track');
+  exportTrack.hidden = !video.subtitles;
+  exportTrack.href = `/api/videos/${video.id}/subtitles.vtt`;
+  exportTrack.download = video.name.replace(/\.[^.]+$/, '') + '.vtt';
+  $('#track-info').textContent = video.subtitles ?
+    `${generated ? t('generated') + ' · ' : ''}${video.subtitles} ${t('trackCount')} · ${t('replaceInfo')}` : '';
+  $('#remove-track').hidden = !video.subtitles;
+  caption($('#save-track'), video.subtitles ? 'replaceTrack' : 'addTrack');
+  $('#speech-panel').hidden = $('#manual-label').hidden = !!video.subtitles;
+  $('#model-info').hidden = active;
+  $('#model-info').textContent = t(needModel ? 'modelDownload' : 'modelLocal');
+  const message = $('#speech-message');
+  message.textContent = active || video.speech_error ? speechStatus(video) : '';
+  message.classList.toggle('failed', !!video.speech_error);
+  $('#speech-progress').hidden = !active;
+  if (video.speech_percent) $('#speech-progress').value = video.speech_percent;
+  else $('#speech-progress').removeAttribute('value');
+  $('#speech-language').disabled = active;
+  const action = $('#transcribe');
+  action.className = active ? 'quiet' : 'primary';
+  caption(action, active ? 'stopSpeech' : needModel ? 'downloadSpeech' : 'transcribe');
+  action.onclick = async () => {
+    action.disabled = true;
+    try {
+      const url = `videos/${video.id}/transcription`;
+      if (active) await api(`${url}/${video.speech_id}`, 'DELETE');
+      else {
+        const form = new FormData();
+        form.append('language', $('#speech-language').value);
+        if (needModel) form.append('download', '1');
+        await api(url, 'POST', form);
+        query.value = '';
+        setSource('subtitles');
+      }
+      await refresh(video.id);
+    } catch (error) { fail(error); }
+    finally { action.disabled = false; }
+  };
+}
 function manageTrack(video) {
-  const dialog = $('#track-modal');
+  const dialog = trackModal;
+  dialog.dataset.video = video.id;
+  title($('#speech-language'), 'speechLanguage');
+  $('#speech-language').value = video.speech_language || 'auto';
+  updateTrackPanel(video);
   const file = $('#track-file');
   const save = $('#save-track');
   const remove = $('#remove-track');
   file.value = '';
   $('#track-name').textContent = video.name;
-  $('#track-info').textContent = video.subtitles ? `${video.subtitles} ${t('trackCount')} · ${t('replaceInfo')}` : '';
   $('#track-chosen').textContent = t('chooseTrack');
-  remove.hidden = !video.subtitles;
   save.disabled = true;
-  caption(save, video.subtitles ? 'replaceTrack' : 'addTrack');
   file.onchange = () => {
     $('#track-chosen').textContent = file.files[0]?.name || t('chooseTrack');
     save.disabled = !file.files.length;
@@ -185,7 +242,7 @@ function manageTrack(video) {
       if (!file.files.length) return;
       if (file.files[0].size > 2 * 1024 ** 2) return toast(t('largeSubtitles'));
       form.append('subtitles', file.files[0]);
-      if (video.subtitles) form.append('replace', '1');
+      if (byId(video.id)?.subtitles) form.append('replace', '1');
     }
     file.disabled = save.disabled = remove.disabled = true;
     try {
@@ -212,14 +269,31 @@ async function refresh(focusVideo, polling = false) {
   try {
     const data = await api('videos');
     if (requestId !== refreshId) return;
-    const fingerprint = list => list.map(v => [v.id, v.state, v.frames, v.subtitles].join(':')).join(',');
+    const fingerprint = list => list.map(v => [v.id, v.state, v.frames, v.subtitles, v.speech_id, v.speech_state].join(':')).join(',');
     const changed = fingerprint(videos) !== fingerprint(data.videos);
+    // A short or silent clip can finish before the first poll sees the new job.
+    const finished = data.videos.filter(v => {
+      if (!['ready', 'failed'].includes(v.speech_state)) return false;
+      const previous = byId(v.id);
+      return speaking(previous || {}) || (v.id === focusVideo && v.speech_id !== previous?.speech_id);
+    });
+    modelReady = data.speech_model;
     videos = data.videos;
+    if (trackModal.open) {
+      const current = byId(Number(trackModal.dataset.video));
+      if (current) updateTrackPanel(current);
+      else trackModal.close();
+    }
+    for (const v of finished) toast(`${v.name} · ${v.speech_error ? speechStatus(v) : t('speechReady')}`);
     $('#start').hidden = !!videos.length;
     $('#studio').hidden = $('#add').hidden = $('#manage').hidden = !videos.length;
     if (changed || !polling) {
       selectScope(focusVideo);
       if (library.open) showLibrary();
+    } else if (library.open) {
+      for (const row of library.querySelectorAll('[data-video]')) {
+        row.textContent = recordStatus(byId(Number(row.dataset.video)));
+      }
     }
     drawJobs();
     if (!videos.length) {
@@ -229,7 +303,9 @@ async function refresh(focusVideo, polling = false) {
       return;
     }
     if (!polling || changed) await search({ preserve: polling });
-    if (videos.some(busy) && requestId === refreshId) pollTimer = setTimeout(() => refresh(undefined, true), 1400);
+    if (videos.some(v => busy(v) || speaking(v)) && requestId === refreshId) {
+      pollTimer = setTimeout(() => refresh(undefined, true), 1400);
+    }
   } catch (error) {
     fail(error);
     if (requestId === refreshId) pollTimer = setTimeout(() => refresh(), 4000);
@@ -241,11 +317,12 @@ function showEmpty() {
   const failed = current.some(v => v.state === 'failed');
   const filtered = query.value.trim();
   if (source === 'subtitles' && !current.some(v => v.subtitles)) {
-    $('#empty-title').textContent = t('noSubtitles');
-    $('#empty-text').textContent = t('attachHint');
+    const audio = current.find(speaking) || current.find(v => v.speech_error);
+    $('#empty-title').textContent = audio && speaking(audio) ? t('generated') : t('noSubtitles');
+    $('#empty-text').textContent = audio && speaking(audio) ? t('speechWait') : audio ? speechStatus(audio) : t('attachHint');
     $('#fix').hidden = false;
-    $('#fix').textContent = current.length === 1 ? t('addTrack') : t('library');
-    $('#fix').onclick = current.length === 1 ? () => manageTrack(current[0]) : showLibrary;
+    $('#fix').textContent = current.length > 1 ? t('library') : t(audio ? 'subtitles' : 'addTrack');
+    $('#fix').onclick = current.length === 1 ? () => manageTrack(byId(current[0].id)) : showLibrary;
     return;
   }
   $('#empty-title').textContent = job ? t(job.state) : failed ? t('failed') : t(filtered ? 'empty' : 'blank');
@@ -499,6 +576,8 @@ function showSelection() {
   const hint = $('#batch-hint');
   hint.hidden = files.length === 1 || (!files.length && !sidecars.length);
   hint.textContent = t(files.length ? 'batchHint' : 'needVideo');
+  $('#auto-speech').hidden = !!sidecars.length && files.length <= sidecars.length;
+  $('#import-model-info').textContent = t(modelReady ? 'modelLocal' : 'modelDownload');
   $('#upload').disabled = !files.length;
   $('#upload-info').textContent = '';
 }
@@ -528,6 +607,7 @@ function openImporter() {
   files = [];
   sidecars = [];
   $('#file').value = $('#sidecar').value = '';
+  $('#transcribe-import').checked = false;
   showSelection();
   importer.showModal();
 }
@@ -550,6 +630,10 @@ async function add(useDemo) {
         const form = new FormData();
         form.append('file', file);
         if (pairs.has(file)) form.append('subtitles', pairs.get(file));
+        else if ($('#transcribe-import').checked && !$('#auto-speech').hidden) {
+          form.append('transcribe', '1');
+          if (!modelReady) form.append('download', '1');
+        }
         form.append('interval', $('#interval').value);
         imported = await api('videos', 'POST', form);
         completed++;

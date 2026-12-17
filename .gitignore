@@ -17,4 +17,7 @@ __pycache__/
 *.avi
 *.srt
 *.vtt
+*.wav
+*.flac
+ggml-*.bin
 .DS_Store

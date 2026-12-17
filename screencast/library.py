@@ -7,7 +7,7 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import media, subtitles
+from . import media, speech, speech_model, subtitles
 from .text import searchable
 
 
@@ -39,6 +39,12 @@ class Library:
                     ms INTEGER NOT NULL, end_ms INTEGER NOT NULL,
                     text TEXT NOT NULL, normalized TEXT NOT NULL);
                 CREATE INDEX IF NOT EXISTS cues_by_time ON cues(video_id, ms);
+                CREATE TABLE IF NOT EXISTS transcriptions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    video_id INTEGER NOT NULL UNIQUE REFERENCES videos(id) ON DELETE CASCADE,
+                    language TEXT NOT NULL, download INTEGER NOT NULL,
+                    state TEXT NOT NULL DEFAULT 'queued', percent INTEGER NOT NULL DEFAULT 0,
+                    error TEXT);
             """)
 
     @contextmanager
@@ -81,6 +87,7 @@ class Library:
                                           (name, digest.hexdigest(), interval_ms, duration, path.stat().st_size)).lastrowid
                 if cues:
                     self._store_cues(db, video_id, cues, replace=False)
+                    db.execute('DELETE FROM transcriptions WHERE video_id=?', (video_id,))
                 if not existing:
                     path.replace(self.path(video_id))
             return video_id, not existing
@@ -90,10 +97,12 @@ class Library:
     def videos(self):
         with self.db() as db:
             return [dict(row) for row in db.execute('''
-                SELECT id,name,state,interval_ms,progress_ms,duration_ms,size,
+                SELECT videos.id,name,videos.state,interval_ms,progress_ms,duration_ms,size,
                     (SELECT count(*) FROM frames WHERE video_id=videos.id) AS frames,
-                    (SELECT count(*) FROM cues WHERE video_id=videos.id) AS subtitles
-                FROM videos ORDER BY id DESC''')]
+                    (SELECT count(*) FROM cues WHERE video_id=videos.id) AS subtitles,
+                    t.id AS speech_id, t.state AS speech_state, t.error AS speech_error,
+                    t.percent AS speech_percent, t.language AS speech_language
+                FROM videos LEFT JOIN transcriptions t ON t.video_id=videos.id ORDER BY videos.id DESC''')]
 
     @staticmethod
     def _store_cues(db, video_id, cues, replace):
@@ -113,6 +122,67 @@ class Library:
         with self.db() as db:
             db.execute('BEGIN IMMEDIATE')
             self._store_cues(db, video_id, cues, replace)
+            # A manual change supersedes even an in-flight inference request.
+            db.execute('DELETE FROM transcriptions WHERE video_id=?', (video_id,))
+
+    def queue_speech(self, video_id, language='auto', *, download=False):
+        if language not in speech.LANGUAGES:
+            raise ValueError('Unsupported speech language')
+        with self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if not db.execute('SELECT 1 FROM videos WHERE id=?', (video_id,)).fetchone():
+                raise FileNotFoundError('Recording not found')
+            if db.execute('SELECT 1 FROM cues WHERE video_id=? LIMIT 1', (video_id,)).fetchone():
+                raise FileExistsError('Recording already has subtitles')
+            db.execute("DELETE FROM transcriptions WHERE video_id=? AND state='failed'", (video_id,))
+            row = db.execute('''INSERT INTO transcriptions(video_id,language,download) VALUES (?,?,?)
+                                ON CONFLICT(video_id) DO NOTHING RETURNING id''', (video_id, language, download)).fetchone()
+            if not row:
+                raise BlockingIOError('Transcription already queued')
+            return row['id']
+
+    def pending_speech(self):
+        with self.db() as db:
+            db.execute("""UPDATE transcriptions SET state='queued',percent=0
+                          WHERE state IN ('transcribing','downloading')""")
+            return [row[0] for row in db.execute("SELECT id FROM transcriptions WHERE state='queued' ORDER BY id")]
+
+    def cancel_speech(self, video_id, job_id):
+        with self.db() as db:
+            return bool(db.execute("""DELETE FROM transcriptions WHERE video_id=? AND id=? AND state!='ready'""",
+                                   (video_id, job_id)).rowcount)
+
+    def run_speech(self, job_id):
+        with self.db() as db:
+            job = db.execute("""UPDATE transcriptions SET state='transcribing'
+                                WHERE id=? AND state='queued' RETURNING video_id,language,download""", (job_id,)).fetchone()
+        if not job:
+            return
+        video_id = job['video_id']
+
+        def progress(state, percent):
+            with self.db() as db:
+                if not db.execute('UPDATE transcriptions SET state=?,percent=? WHERE id=?',
+                                  (state, percent, job_id)).rowcount:
+                    raise Cancelled
+
+        try:
+            cues = speech.transcribe(self.path(video_id), self.root, job['language'], job['download'], progress)
+            with self.db() as db:
+                # Check the job identity and publish the entire track in one transaction.
+                # A cancelled job cannot finish over a manual import or a newer job.
+                if not db.execute("UPDATE transcriptions SET state='ready',percent=100 WHERE id=?", (job_id,)).rowcount:
+                    return
+                self._store_cues(db, video_id, cues, replace=False)
+            return len(cues)
+        except Cancelled:
+            return
+        except Exception as error:
+            code = str(error) if isinstance(error, (speech.SpeechError, speech_model.ModelError)) else 'speechFailed'
+            with self.db() as db:
+                if not db.execute("UPDATE transcriptions SET state='failed',error=? WHERE id=?", (code, job_id)).rowcount:
+                    return
+            raise
 
     def track(self, video_id):
         with self.db() as db:
