@@ -21,3 +21,12 @@ class RealOCRTest(unittest.TestCase):
             hits, _ = library.search('client_max_body_size')
             self.assertTrue(any(h['ms'] < 3000 for h in hits), hits)
             self.assertTrue(any(h['ms'] >= 6000 and '100' in h['snippet'] for h in hits), hits)
+
+            frame = library.frame(hits[0]['id'])
+            text = [line['text'] for line in frame['lines']]
+            self.assertTrue(hits[0]['snippet'].startswith('    client_max_body_size'), text)
+            self.assertTrue(any(line.startswith('        proxy_pass') for line in text), text)
+            self.assertEqual(text[-2:], ['    }', '}'])
+            self.assertNotIn('8', text)
+            braces, _ = library.search('}')
+            self.assertEqual(braces[0]['snippet'], '    }')

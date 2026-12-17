@@ -141,7 +141,9 @@ class Library:
     def search(self, query='', video_id=None, limit=60, offset=0):
         needle = searchable(query)
         params = [needle]
-        where = 'instr(normalized, ?) > 0'
+        # Queued recordings can still have hits from the previous index.
+        # The worker clears them atomically when it starts the new one.
+        where = "video_id NOT IN (SELECT id FROM videos WHERE state='queued') AND instr(normalized, ?) > 0"
         if video_id is not None:
             where += ' AND video_id=?'
             params.append(video_id)

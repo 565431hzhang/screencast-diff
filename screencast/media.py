@@ -8,6 +8,8 @@ import av
 import cv2
 import numpy as np
 
+from .code_layout import recover_code
+
 
 @dataclass(frozen=True)
 class Sample:
@@ -85,7 +87,7 @@ class ScreenReader:
             rect = (min(x) / width, min(y) / height, max(x) / width, max(y) / height)
             lines.append({"text": text.strip(), "box": [round(float(v), 5) for v in rect],
                           "confidence": round(float(score), 3)})
-        return lines
+        return recover_code(image, lines)
 
 
 def index(path, reader, interval_ms, progress, save):

@@ -75,7 +75,13 @@ class WebTests(unittest.TestCase):
         retry = f'/api/videos/{vid}/reindex'
         self.assertEqual(self.client.post(retry, headers=HEADERS, data={'interval': '500'}).status_code, 202)
         self.assertEqual(self.client.post(retry, headers=HEADERS).status_code, 409)
+        # Reindex is queued but the worker hasn't discarded the old frames yet.
+        self.assertEqual(self.client.get('/api/search').json['items'], [])
         self.assertEqual(self.library.pending(), [vid])
+        self.library.process(vid, read)
+        fresh = self.client.get('/api/search').json['items']
+        self.assertTrue(fresh)
+        self.assertNotIn(hits[0]['id'], [row['id'] for row in fresh])
 
     def test_demo_and_assets(self):
         for path in ['/', '/static/ui.js', '/static/app.js', '/static/style.css', '/static/mark.svg']:

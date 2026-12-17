@@ -16,8 +16,11 @@ Open [localhost:7921](http://localhost:7921) and click **Try the demo** to rende
 
 **中文上手**：打开 [本地工作台](http://localhost:7921)，点击「试用示例」。搜索 `client_max_body_size`，选择 `00:06`，点击「前后变化」即可对照两次配置。点击「导入录屏」可批量选择自己的视频，识别过程中即可检索已完成的画面。点击「录屏库」可调整采样间隔并重新识别，或移除库中的副本。
 
+对齐清楚的等宽代码会按画面恢复缩进和行内空格，合并同一行的识别片段。已有录屏可在「录屏库」中点击「重新识别」应用改进。
+
 - Import MP4, MOV, MKV or WebM (up to 2 GiB per file via the web UI). Playback is browser-dependent; use H.264 in MP4 for broad support. Extracted stills remain available independently of playback.
 - Press `/` to focus search; use the left and right arrow keys outside the input to step through results. Hover over a recognized line to see its position in the frame.
+- For monospaced code, the indexer uses visible character positions to join split lines and restore spaces, including relative indentation. It checks strokes for small symbols such as braces and `||`. In **Library**, reindex older recordings to apply these changes.
 - Samples are 1 second apart by default. Pick 0.5 seconds for quick edits or 2–5 seconds to reduce CPU work. Repeated adjacent screen text is collapsed. **Changes** compares OCR lines with the preceding indexed frame in the same video, not a source-code revision history.
 - The Compose service listens on loopback and stores video copies, OCR text and stills in a named volume. `docker compose down` preserves that volume. Keep the service private: it is a single-user app without login. For a remote host, use a private tunnel or authenticated reverse proxy. Import only trusted recordings.
 
