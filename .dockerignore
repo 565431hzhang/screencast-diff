@@ -1,0 +1,8 @@
+**
+!LICENSE
+!requirements.txt
+!run.py
+!screencast
+!screencast/**
+**/__pycache__
+**/*.pyc

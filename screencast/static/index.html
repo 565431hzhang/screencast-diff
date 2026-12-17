@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Screencast Diff</title>
+  <link rel="icon" href="/static/mark.svg">
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <span class="brand"><img width="36" height="36" alt="" src="/static/mark.svg">Screencast Diff</span>
+    <nav>
+      <button id="locale" class="quiet">English</button>
+      <button id="manage" class="quiet" data-label="library" data-icon="library" hidden></button>
+      <button id="add" class="primary" data-label="import" data-icon="plus" hidden></button>
+    </nav>
+  </header>
+  <main>
+    <section id="start" hidden>
+      <div class="intro">
+        <h1 data-label="headline"></h1>
+        <p data-label="intro"></p>
+        <div class="actions"><button class="primary" data-icon="upload" data-label="import" id="first"></button><button id="demo" data-icon="play" data-label="demo"></button></div>
+        <div class="hint" data-label="local" data-icon="local"></div>
+      </div>
+      <div class="illustration" aria-hidden="true">
+        <div class="film">
+          <div class="titlebar"><i></i><i></i><i></i><span>nginx.conf</span></div>
+          <div class="screen"><code>server {<br>  <b>listen</b> 8080;<br>  <b>server_name</b> localhost;<br>  <mark>client_max_body_size 100m;</mark><br>  <b>proxy_read_timeout</b> 30s;<br>}</code></div>
+          <div class="scrub"><span></span></div>
+        </div>
+        <div class="extract"><code>− client_max_body_size 10m;</code><code>+ client_max_body_size 100m;</code></div>
+      </div>
+    </section>
+    <section id="studio" hidden>
+      <aside>
+        <div class="filters">
+          <label class="query"><span data-icon="search"></span><input id="query" type="search" maxlength="256" autocomplete="off" spellcheck="false"><kbd>/</kbd></label>
+          <select id="scope"></select>
+        </div>
+        <div class="summary"><strong id="results-label"></strong><span id="count"></span></div>
+        <div id="results"></div>
+        <button class="quiet" id="more" data-label="more" hidden></button>
+      </aside>
+      <div id="workspace">
+        <button class="job" id="jobs" hidden></button>
+        <section id="placeholder" hidden><span data-icon="film"></span><h2 id="empty-title"></h2><p id="empty-text"></p><button id="fix" hidden></button></section>
+        <article id="detail" hidden>
+          <div class="detail-bar"><h2 id="name"></h2><div class="arrows"><button id="prev" data-icon="left"></button><span id="position"></span><button id="next" data-icon="right"></button></div></div>
+          <div class="viewer">
+            <div id="still"><img id="image" alt=""><div id="focus" hidden></div></div>
+            <video id="player" controls playsinline preload="metadata" hidden></video>
+            <div class="transport">
+              <button id="play" data-icon="play" data-label="play"></button>
+              <div id="rail"><div id="marks"></div><div id="cursor"></div></div>
+              <div class="readout"><strong id="time"></strong> / <span id="length"></span></div>
+              <button id="expand" data-icon="expand"></button>
+            </div>
+          </div>
+          <div class="inspector">
+            <div class="tools">
+              <div class="switch"><button id="text" data-label="text" data-icon="text"></button><button id="diff" data-label="diff" data-icon="diff"></button></div>
+              <button id="copy" class="quiet" data-icon="copy" data-label="copy"></button>
+            </div>
+            <div id="compare" hidden></div>
+            <div id="lines"></div>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+  <dialog id="import-modal">
+    <div class="dialog-head"><h2 data-label="import"></h2><button data-close data-icon="close" class="quiet"></button></div>
+    <label class="drop" id="drop"><span data-icon="upload"></span><strong id="chosen" data-label="choose"></strong><small>MP4 / MOV / WebM / MKV · 2 GB</small><input type="file" id="file" accept=".mp4,.mov,.webm,.mkv" multiple></label>
+    <label class="interval"><span data-label="interval"></span><select id="interval"></select></label>
+    <div class="foot"><button class="quiet" id="another-demo" data-icon="play" data-label="demo"></button><button id="upload" class="primary" data-label="start" disabled></button></div>
+    <div class="upload-info" id="upload-info" role="status"></div>
+  </dialog>
+  <dialog id="library-modal">
+    <div class="dialog-head"><h2 data-label="library"></h2><button data-close data-icon="close" class="quiet"></button></div>
+    <div id="videos"></div>
+  </dialog>
+  <dialog id="delete-modal">
+    <div class="dialog-head"><h2 data-label="remove"></h2></div><strong id="remove-name"></strong><p data-label="removeInfo"></p>
+    <div class="foot"><button data-close data-label="cancel"></button><button class="danger" id="confirm-remove" data-label="remove"></button></div>
+  </dialog>
+  <dialog id="copy-modal">
+    <div class="dialog-head"><h2 id="copy-heading" data-label="copyFailed"></h2><button data-close data-icon="close" class="quiet"></button></div>
+    <textarea id="copy-value" rows="6" spellcheck="false" aria-labelledby="copy-heading" readonly></textarea>
+  </dialog>
+  <dialog id="zoom"><button data-close data-icon="close"></button><img alt=""></dialog>
+  <div role="status" id="toast" hidden></div>
+</body>
+</html>

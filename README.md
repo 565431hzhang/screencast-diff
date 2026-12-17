@@ -4,12 +4,35 @@ Find **what was on screen**, even when it was never spoken. Search code, configu
 
 用画面文字检索本地录屏。即使讲师没有念出某条指令，也能用配置名、界面文字和参数值找到对应的画面。
 
-## Command line
+## Run with Docker Compose
+
+```sh
+git clone https://github.com/565431hzhang/screencast-diff.git
+cd screencast-diff
+docker compose up -d --build
+```
+
+Open [localhost:7921](http://localhost:7921) and click **Try the demo** to render a 12-second test clip. Search for `client_max_body_size`, select **00:06**, then open **Changes**. You can inspect the step from `10m` to `100m` against the previous frame, copy either line, or play the original from the selection.
+
+**中文上手**：打开 [本地工作台](http://localhost:7921)，点击「试用示例」。搜索 `client_max_body_size`，选择 `00:06`，点击「前后变化」即可对照两次配置。点击「导入录屏」可批量选择自己的视频，识别过程中即可检索已完成的画面。点击「录屏库」可调整采样间隔并重新识别，或移除库中的副本。
+
+- Import MP4, MOV, MKV or WebM (up to 2 GiB per file via the web UI). Playback is browser-dependent; use H.264 in MP4 for broad support. Extracted stills remain available independently of playback.
+- Press `/` to focus search; use the left and right arrow keys outside the input to step through results. Hover over a recognized line to see its position in the frame.
+- Samples are 1 second apart by default. Pick 0.5 seconds for quick edits or 2–5 seconds to reduce CPU work. Repeated adjacent screen text is collapsed. **Changes** compares OCR lines with the preceding indexed frame in the same video, not a source-code revision history.
+- The Compose service listens on loopback and stores video copies, OCR text and stills in a named volume. `docker compose down` preserves that volume. Keep the service private: it is a single-user app without login. For a remote host, use a private tunnel or authenticated reverse proxy. Import only trusted recordings.
+
+## Run with Python or use the CLI
 
 Use Python **3.12** in a virtual environment. No external FFmpeg executable or hosted model key is required.
 
 ```sh
 python -m pip install -r requirements.txt
+python run.py
+```
+
+For command-line use, stop the web process first. Only run one indexer per data directory.
+
+```sh
 python -m screencast demo
 python -m screencast search client_max_body_size
 python -m screencast index recording.mp4 --interval-ms 1000

@@ -1,0 +1,15 @@
+services:
+  screencast-diff:
+    build: .
+    init: true
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:7921:7921"
+    volumes:
+      - recordings:/app/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+
+volumes:
+  recordings:

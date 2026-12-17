@@ -1,0 +1,35 @@
+name: Test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check browser modules
+        run: |
+          node --input-type=module --check < screencast/static/ui.js
+          node --input-type=module --check < screencast/static/app.js
+      - name: Build the local image
+        run: docker compose build
+      - name: Test SQLite, video decoding, offline OCR and HTTP endpoints
+        run: |
+          docker compose run --rm -T --no-deps -v "$PWD/tests:/app/tests:ro" screencast-diff \
+            python -m unittest discover -s tests -v
+      - name: Check service can start and serve the library
+        run: |
+          docker compose up -d --wait --wait-timeout 90
+          curl -fsS http://127.0.0.1:7921/api/videos
+      - name: Clean up test volumes
+        if: always()
+        run: docker compose down --volumes

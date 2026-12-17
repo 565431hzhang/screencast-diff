@@ -1,0 +1,74 @@
+const messages = {
+  library: ['录屏库', 'Library'], import: ['导入录屏', 'Import'],
+  headline: ['在录屏里，\n找到那一行。', 'Find that line in your screencasts.'],
+  intro: ['搜索画面里的命令、代码和界面文字。回到对应时刻，对照前后两帧，复制需要的内容。', 'Search commands, code and labels on screen. Jump to a moment, compare edits and copy a line.'],
+  local: ['在本机处理，支持中英文识别', 'Processed locally in Chinese and English'],
+  demo: ['试用示例', 'Try the demo'], choose: ['选择文件，或拖到这里', 'Choose files or drop them here'],
+  interval: ['采样间隔', 'Sample interval'], sec: [' 秒', ' s'], start: ['开始识别', 'Start indexing'],
+  clips: ['个文件', 'files'], all: ['全部录屏', 'All recordings'], frames: ['画面时间线', 'Timeline'],
+  results: ['搜索结果', 'Results'], more: ['显示更多', 'Load more'], search: ['搜索画面文字', 'Search screen text'],
+  play: ['从此处播放', 'Play here'], still: ['返回画面', 'Back to frame'], zoom: ['放大画面', 'Enlarge frame'],
+  text: ['画面文字', 'Text'], diff: ['前后变化', 'Changes'], copy: ['全部复制', 'Copy all'],
+  line: ['复制这一行', 'Copy this line'], copied: ['已复制', 'Copied'], copyFailed: ['请手动复制选中的文字', 'Copy the selected text manually'],
+  first: ['这是第一帧，选择下一个时间点查看变化。', 'First frame. Select a later moment to compare changes.'],
+  before: ['查看上一帧', 'Previous frame'], unchanged: ['这两帧的文字相同', 'No changes between these frames'],
+  blank: ['未识别到文字', 'No text detected'], empty: ['没有匹配的画面', 'No matching frames'],
+  try: ['换一个短一点的关键词，或切换到全部录屏。', 'Try fewer characters or search all recordings.'], clear: ['清空搜索', 'Clear search'],
+  prev: ['上一条', 'Previous result'], next: ['下一条', 'Next result'], close: ['关闭', 'Close'], cancel: ['取消', 'Cancel'],
+  uploading: ['正在上传', 'Uploading'], creating: ['正在生成示例', 'Preparing demo'], queued: ['等待识别', 'Queued'],
+  indexing: ['正在识别画面文字', 'Indexing screen text'], ready: ['已完成', 'Ready'], failed: ['识别失败', 'Indexing failed'],
+  retry: ['重新识别', 'Reindex'], wait: ['识别到的画面会陆续出现在这里。', 'Frames will appear as they are processed.'],
+  remove: ['移除录屏', 'Remove recording'], removeInfo: ['将删除库中的视频副本、截图和文字索引。原始文件会保留。', 'Deletes the library copy, frames and index. Your original file stays in place.'],
+  duplicate: ['录屏已在库中', 'Already in the library'], badVideo: ['无法解码，请检查视频或转为 H.264 MP4 后重试', 'Cannot decode. Check the file or try an H.264 MP4.'],
+  unsupported: ['浏览器无法播放这个编码，仍可查看截图和识别文字', 'Playback unavailable for this codec. Frames and text are still accessible.'],
+  busy: ['录屏正在使用，请稍后重试', 'Recording in use. Try again shortly.'],
+  error: ['无法完成操作，请检查本地服务', 'Request failed. Check the local server.'],
+  tooLarge: ['每个文件最大 2 GB', 'Each file can be up to 2 GB'], format: ['请选择 MP4、MOV、WebM 或 MKV 视频', 'Choose an MP4, MOV, WebM or MKV file'],
+  loading: ['正在读取', 'Loading'], selected: ['已选画面', 'Selected frame'], range: ['上一帧与当前帧', 'Previous and current frame'],
+};
+export let language = localStorage.getItem('locale') || (navigator.language.startsWith('zh') ? 'zh' : 'en');
+export const t = key => messages[key]?.[language === 'zh' ? 0 : 1] ?? key;
+export function toggleLanguage() {
+  language = language === 'en' ? 'zh' : 'en';
+  localStorage.setItem('locale', language);
+}
+const paths = {
+  plus: 'M12 5v14M5 12h14', upload: 'M12 16V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5',
+  play: 'M6 4 20 12 6 20Z', still: 'M3 4h18v16H3ZM3 17l6-6 5 5 3-3 4 4',
+  local: 'M4 3h16a1 1 0 0 1 1 1v12H3V4a1 1 0 0 1 1-1ZM8 21h8m-4-5v5m-4-12 3 3 5-5',
+  library: 'M4 4v16M9 4v16M14 6l5 14', search: 'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0Zm-2 6 6 6',
+  copy: 'M8 8h13v13H8ZM3 15V3h12', text: 'M4 5h16M4 10h16M4 15h16M4 20h10',
+  left: 'm15 6-6 6 6 6', right: 'm9 6 6 6-6 6', close: 'm6 6 12 12M6 18 18 6',
+  film: 'M2 4h20v16H2ZM6 4v16M18 4v16M2 9h4M2 15h4M18 9h4M18 15h4',
+  expand: 'M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5', diff: 'M5 3v8m-4-4h8m6 10h8M19 3 5 21',
+  trash: 'M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3m-5 4v7m4-7v7', retry: 'M21 12a9 9 0 1 1-3-7l2 2M20 2v6h-6',
+};
+export const $ = selector => document.querySelector(selector);
+export function icon(key) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(svg.namespaceURI, 'path');
+  path.setAttribute('d', paths[key]);
+  svg.append(path);
+  return svg;
+}
+export function caption(node, key, image) {
+  node.textContent = key ? t(key) : '';
+  if (image) node.prepend(icon(image));
+}
+export function title(node, key) {
+  node.title = t(key);
+  node.setAttribute('aria-label', t(key));
+}
+export function el(tag, className, content = '') {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = content;
+  return node;
+}
+export function clock(ms) {
+  const pad = value => String(Math.floor(value)).padStart(2, '0');
+  return (ms >= 3600000 ? `${pad(ms / 3600000)}:` : '') +
+    `${pad(ms / 60000 % 60)}:${pad(ms / 1000 % 60)}` + (ms % 1000 ? `.${String(ms % 1000).padStart(3, '0')}` : '');
+}
