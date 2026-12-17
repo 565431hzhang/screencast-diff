@@ -15,4 +15,6 @@ __pycache__/
 *.mov
 *.webm
 *.avi
+*.srt
+*.vtt
 .DS_Store

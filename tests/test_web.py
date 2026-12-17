@@ -83,6 +83,52 @@ class WebTests(unittest.TestCase):
         self.assertTrue(fresh)
         self.assertNotIn(hits[0]['id'], [row['id'] for row in fresh])
 
+    def test_import_subtitles_and_serve_native_captions(self):
+        track = b'1\n00:00:06,500 --> 00:00:08,950\n<i>Upload</i> limit &amp; list&lt;T&gt;'
+        def upload(data):
+            return self.client.post('/api/videos', headers=HEADERS, data={
+                'file': (io.BytesIO(self.movie), 'lesson.mp4'), 'subtitles': (io.BytesIO(data), 'lesson.srt')})
+        self.assertEqual(upload(track.replace(b'06,500', b'12,500').replace(b'08,950', b'13,950')).status_code, 422)
+        self.assertEqual(self.library.videos(), [])
+        self.assertEqual(list(self.library.root.glob('*.video')), [])
+        response = upload(track)
+        self.assertEqual(response.status_code, 202)
+        vid = response.json['id']
+        self.assertEqual(upload(track).status_code, 409)
+        self.assertEqual(self.library.videos()[0]['subtitles'], 1)
+        self.assertEqual(self.client.get('/api/search?source=screen').json['items'], [])
+        self.assertEqual(self.client.get('/api/search?source=invalid').status_code, 400)
+        hit, = self.client.get('/api/search?q=uploadlimit&source=subtitles').json['items']
+        self.assertEqual((hit['ms'], hit['end_ms'], hit['snippet']), (6500, 8950, 'Upload limit & list<T>'))
+        self.assertIsNone(hit['frame_id'])
+        vtt = self.client.get(f'/api/videos/{vid}/subtitles.vtt')
+        self.assertEqual(vtt.mimetype, 'text/vtt')
+        self.assertIn(b'Upload limit &amp; list&lt;T&gt;', vtt.data)
+
+    def test_replace_subtitles_is_atomic(self):
+        vid = self.upload(self.movie, 'old.mp4').json['id']
+        url = f'/api/videos/{vid}/subtitles'
+        def attach(data, name='track.vtt', replace='1'):
+            return self.client.post(url, headers=HEADERS, data={
+                'subtitles': (io.BytesIO(data), name), 'replace': replace})
+        original = b'WEBVTT\n\n00:01.100 --> 00:03.500\noriginal'
+        self.assertEqual(attach(original, replace='0').status_code, 200)
+        self.assertEqual(attach(original, 'file.txt').status_code, 415)
+        # Werkzeug spools large multipart test requests to a temporary file.
+        with attach(b'x' * (2 * 1024**2 + 1)) as response, response.request.input_stream:
+            self.assertEqual(response.status_code, 413)
+            self.assertEqual(response.json['error'], 'largeSubtitles')
+        self.assertEqual(attach(original + b'\n\nbroken').json['error'], 'badSubtitles')
+        self.assertEqual(attach(b'00:12.000 --> 00:13.000\ninvalid').json['error'], 'subtitleTime')
+        self.assertEqual(self.library.track(vid)[0].text, 'original')
+        self.assertEqual(attach(original.replace(b'original', b'replaced')).json['subtitles'], 1)
+        self.assertEqual(self.library.track(vid)[0].text, 'replaced')
+        self.assertEqual(self.client.delete(url).status_code, 403)
+        self.assertEqual(self.client.delete(url, headers=HEADERS).status_code, 200)
+        self.assertEqual(self.client.get(url + '.vtt').status_code, 404)
+        self.assertEqual(self.client.delete('/api/videos/999/subtitles', headers=HEADERS).status_code, 404)
+        self.assertEqual(self.library.videos()[0]['subtitles'], 0)
+
     def test_demo_and_assets(self):
         for path in ['/', '/static/ui.js', '/static/app.js', '/static/style.css', '/static/mark.svg']:
             with self.client.get(path) as response:
@@ -90,3 +136,13 @@ class WebTests(unittest.TestCase):
                 self.assertIn("default-src 'self'", response.headers['Content-Security-Policy'])
         self.assertEqual(self.client.post('/api/demo', headers=HEADERS).status_code, 202)
         self.assertEqual(self.client.post('/api/demo', headers=HEADERS).status_code, 200)
+        hits = self.client.get('/api/search', query_string={'q': '上传限制'}).json['items']
+        self.assertEqual([(h['source'], h['ms']) for h in hits], [('subtitles', 6500)])
+        vid = hits[0]['video_id']
+        url = f'/api/videos/{vid}/subtitles'
+        custom = b'00:00.500 --> 00:01.500\ncustom demo text'
+        response = self.client.post(url, headers=HEADERS, data={
+            'subtitles': (io.BytesIO(custom), 'custom.srt'), 'replace': '1'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.post('/api/demo', headers=HEADERS).json['id'], vid)
+        self.assertEqual([cue.text for cue in self.library.track(vid)], ['custom demo text'])

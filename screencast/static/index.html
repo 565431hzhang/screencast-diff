@@ -39,6 +39,11 @@
         <div class="filters">
           <label class="query"><span data-icon="search"></span><input id="query" type="search" maxlength="256" autocomplete="off" spellcheck="false"><kbd>/</kbd></label>
           <select id="scope"></select>
+          <div class="switch" id="sources" role="group">
+            <button data-source="all" data-label="both" aria-pressed="true"></button>
+            <button data-source="screen" data-label="screen" aria-pressed="false"></button>
+            <button data-source="subtitles" data-label="subtitles" aria-pressed="false"></button>
+          </div>
         </div>
         <div class="summary"><strong id="results-label"></strong><span id="count"></span></div>
         <div id="results"></div>
@@ -51,6 +56,7 @@
           <div class="detail-bar"><h2 id="name"></h2><div class="arrows"><button id="prev" data-icon="left"></button><span id="position"></span><button id="next" data-icon="right"></button></div></div>
           <div class="viewer">
             <div id="still"><img id="image" alt=""><div id="focus" hidden></div></div>
+            <div id="no-still" hidden><span data-icon="subtitles"></span><span data-label="noStill"></span></div>
             <video id="player" controls playsinline preload="metadata" hidden></video>
             <div class="transport">
               <button id="play" data-icon="play" data-label="play"></button>
@@ -59,6 +65,10 @@
               <button id="expand" data-icon="expand"></button>
             </div>
           </div>
+          <section id="cue" hidden>
+            <div class="cue-head"><span data-label="subtitles" data-icon="subtitles"></span><time></time><button class="quiet" id="copy-cue" data-icon="copy" data-label="copyCue"></button></div>
+            <p></p>
+          </section>
           <div class="inspector">
             <div class="tools">
               <div class="switch"><button id="text" data-label="text" data-icon="text"></button><button id="diff" data-label="diff" data-icon="diff"></button></div>
@@ -73,7 +83,13 @@
   </main>
   <dialog id="import-modal">
     <div class="dialog-head"><h2 data-label="import"></h2><button data-close data-icon="close" class="quiet"></button></div>
-    <label class="drop" id="drop"><span data-icon="upload"></span><strong id="chosen" data-label="choose"></strong><small>MP4 / MOV / WebM / MKV · 2 GB</small><input type="file" id="file" accept=".mp4,.mov,.webm,.mkv" multiple></label>
+    <label class="drop" id="drop"><span data-icon="upload"></span><strong id="chosen" data-label="choose"></strong><small>MP4 / MOV / WebM / MKV · 2 GB</small><input type="file" id="file" accept=".mp4,.mov,.webm,.mkv,.srt,.vtt" multiple></label>
+    <div class="track-input">
+      <button class="link" id="pick-sidecar" data-label="optionalTrack" data-icon="subtitles"></button>
+      <input type="file" id="sidecar" accept=".srt,.vtt" multiple hidden>
+      <button class="icon-button" id="clear-sidecar" data-icon="close" hidden></button>
+    </div>
+    <small id="batch-hint" data-label="batchHint" hidden></small>
     <label class="interval"><span data-label="interval"></span><select id="interval"></select></label>
     <div class="foot"><button class="quiet" id="another-demo" data-icon="play" data-label="demo"></button><button id="upload" class="primary" data-label="start" disabled></button></div>
     <div class="upload-info" id="upload-info" role="status"></div>
@@ -81,6 +97,13 @@
   <dialog id="library-modal">
     <div class="dialog-head"><h2 data-label="library"></h2><button data-close data-icon="close" class="quiet"></button></div>
     <div id="videos"></div>
+  </dialog>
+  <dialog id="track-modal" aria-labelledby="track-heading">
+    <div class="dialog-head"><h2 id="track-heading" data-label="subtitles"></h2><button data-close data-icon="close" class="quiet"></button></div>
+    <strong id="track-name"></strong>
+    <p id="track-info"></p>
+    <label class="drop"><span data-icon="subtitles"></span><strong id="track-chosen" data-label="chooseTrack"></strong><small>SRT / WebVTT · UTF-8 · 2 MB</small><input type="file" id="track-file" accept=".srt,.vtt"></label>
+    <div class="foot"><button class="quiet" id="remove-track" data-label="removeTrack"></button><button class="primary" id="save-track" disabled></button></div>
   </dialog>
   <dialog id="delete-modal">
     <div class="dialog-head"><h2 data-label="remove"></h2></div><strong id="remove-name"></strong><p data-label="removeInfo"></p>

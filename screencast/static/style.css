@@ -136,6 +136,29 @@ small { color: var(--muted); }
 #zoom { width: fit-content; padding: 0; background: #10172b; border-radius: 6px; }
 #zoom img { max-width: 94vw; max-height: 90vh; display: block; }
 #zoom button { position: absolute; top: 8px; right: 8px; }
+#sources { grid-column: 1 / -1; padding: 3px; background: var(--paper); border-radius: 9px; }
+#sources button { flex: 1; font-size: 13px; padding: 6px 4px; background: transparent; }
+#sources button[aria-pressed=true] { background: white; box-shadow: 0 1px 4px #17203920; }
+.thumbnail { position: relative; align-items: center; justify-content: center; color: var(--mint); }
+.cue-badge { position: absolute; bottom: 2px; left: 2px; background: var(--mint); color: #124e4a; font-size: 10px; font-weight: 650; border-radius: 3px; padding: 0 3px; }
+.entry .spoken { font-family: inherit; white-space: normal; }
+#cue { margin-top: 14px; padding: 10px 16px 13px; border-radius: 10px; border: 1px solid #c1e3df; background: #f0fbf9; }
+.cue-head, .cue-head span, .track-input, #pick-sidecar { display: flex; align-items: center; gap: 8px; }
+.cue-head { flex-wrap: wrap; font-size: 13px; color: #125e58; }
+.cue-head span { font-weight: 600; }
+.cue-head time { font-variant-numeric: tabular-nums; }
+#copy-cue { margin-left: auto; padding: 3px; font-size: 13px; color: #125e58; }
+#cue p { margin-top: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#cue mark { color: var(--ink); background: var(--mint); }
+#no-still { min-height: 135px; display: flex; align-items: center; gap: 10px; color: #d7e2f7; padding: 18px; }
+.track-input { justify-content: space-between; margin: 12px 0 4px; }
+#pick-sidecar { min-width: 0; padding: 5px 0; }
+#pick-sidecar span, #track-chosen { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+#track-name { overflow-wrap: anywhere; }
+#track-info { margin: 6px 0 14px; font-size: 14px; color: var(--muted); }
+#track-modal .foot { margin-top: 16px; }
+#save-track { margin-left: auto; }
+.track-button.attached { color: #12645e; background: #e3f7f3; }
 #toast { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); padding: 11px 20px; border-radius: 8px; box-shadow: 0 4px 18px #16254320; background: var(--ink); color: white; font-size: 14px; width: max-content; max-width: 90vw; z-index: 5; }
 @media (max-width: 980px) {
   .topbar { padding-inline: 22px; }
@@ -172,7 +195,7 @@ small { color: var(--muted); }
   .detail-bar { margin-bottom: 10px; }
   h2 { font-size: 16px; }
   #placeholder { min-height: 30vh; }
-  .transport { padding: 6px; gap: 10px; }
+  .transport { padding: 6px; gap: 6px; }
   #rail { margin-inline: 3px; }
   .readout { font-size: 11px; }
   .inspector { margin-top: 14px; }
@@ -180,7 +203,14 @@ small { color: var(--muted); }
   .switch button { gap: 5px; }
   .line { grid-template-columns: 23px minmax(0, 1fr) 38px; gap: 8px; font-size: 13px; }
   dialog { padding: 18px; }
-  .record { gap: 4px; }
+  .record { gap: 4px; flex-wrap: wrap; }
+  .record-info { flex: 0 0 100%; margin-bottom: 4px; }
+  .record .track-button { margin-right: auto; }
+  #cue { padding: 10px 12px; }
+  #copy-cue { gap: 0; font-size: 0; padding: 8px; }
+  #sources button { padding: 4px; }
+  #sources { padding: 2px; }
+  .cue-head { font-size: 12px; }
 }
 @media (max-width: 405px) {
   #copy, #play { font-size: 0; gap: 0; }

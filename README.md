@@ -1,8 +1,8 @@
 # Screencast Diff
 
-Find **what was on screen**, even when it was never spoken. Search code, configuration values and UI text in local recordings with timestamps. Recognition runs on your machine using the Chinese/English models packaged with RapidOCR.
+Find **what was on screen**, even when it was never spoken. Search code, configuration values and UI text alongside timed subtitles in local recordings. Recognition runs on your machine using the Chinese/English models packaged with RapidOCR.
 
-用画面文字检索本地录屏。即使讲师没有念出某条指令，也能用配置名、界面文字和参数值找到对应的画面。
+用画面文字和讲解字幕检索本地录屏。记得命令就查代码，只记得讲解内容就查字幕，再跳回对应的操作。
 
 ## Run with Docker Compose
 
@@ -22,7 +22,16 @@ Open [localhost:7921](http://localhost:7921) and click **Try the demo** to rende
 - Press `/` to focus search; use the left and right arrow keys outside the input to step through results. Hover over a recognized line to see its position in the frame.
 - For monospaced code, the indexer uses visible character positions to join split lines and restore spaces, including relative indentation. It checks strokes for small symbols such as braces and `||`. In **Library**, reindex older recordings to apply these changes.
 - Samples are 1 second apart by default. Pick 0.5 seconds for quick edits or 2–5 seconds to reduce CPU work. Repeated adjacent screen text is collapsed. **Changes** compares OCR lines with the preceding indexed frame in the same video, not a source-code revision history.
-- The Compose service listens on loopback and stores video copies, OCR text and stills in a named volume. `docker compose down` preserves that volume. Keep the service private: it is a single-user app without login. For a remote host, use a private tunnel or authenticated reverse proxy. Import only trusted recordings.
+- The Compose service listens on loopback and stores video copies, subtitles, OCR text and stills in a named volume. `docker compose down` preserves that volume. Keep the service private: it is a single-user app without login. For a remote host, use a private tunnel or authenticated reverse proxy. Import only trusted recordings.
+
+## Search subtitles alongside code
+
+Try the demo and search for `upload limit`. The subtitle starts at **00:06.500**. **Play here** seeks to that exact time, while **Changes** compares the code at **00:06** to the preceding indexed image at **00:03**. Use **All**, **Screen** or **Subtitles** to filter results. Multiple cues can share a still and remain separate search results.
+
+- Choose a video and an optional UTF-8 `.srt` or `.vtt` file (one track per recording, up to 2 MiB). For a batch, select matching base names, e.g. `lesson.mp4` and `lesson.srt`.
+- Use the subtitles button in **Library** to add, replace or remove the track without rerunning OCR. Reindexing the screen preserves subtitles. Imported text is stored locally; native video captions are available during playback.
+
+**字幕检索**：试用示例后搜索「上传限制」，点「从此处播放」会从 `00:06.500` 开始。可按「全部 / 画面 / 字幕」筛选。导入时可选一个 UTF-8 编码的 SRT 或 WebVTT 文件（最大 2 MiB）；批量导入按同名文件配对。已导入的录屏可在「录屏库」点击字幕图标添加、替换或移除字幕。重新识别画面会保留字幕。
 
 ## Run with Python or use the CLI
 
@@ -38,12 +47,15 @@ For command-line use, stop the web process first. Only run one indexer per data 
 ```sh
 python -m screencast demo
 python -m screencast search client_max_body_size
-python -m screencast index recording.mp4 --interval-ms 1000
+python -m screencast search "upload limit" --source subtitles
+python -m screencast index recording.mp4 --interval-ms 1000 --subtitles recording.srt
 ```
+
+To attach a track to an existing video, use the `id` printed by `index`, for example `python -m screencast subtitles 1 lesson.vtt`. Add `--replace` to replace the current track. Search accepts `--source all`, `--source screen` and `--source subtitles`.
 
 The demo renders and indexes a short Nginx recording. Use `python -m screencast --data /path/to/library search nginx` for a different library. `index` copies the file under `data/` and stores changed frames and recognized text in SQLite. Reimporting the same content in the CLI rebuilds its index. Supported containers: MP4, MOV, WebM and MKV.
 
-Search uses literal substrings within OCR lines, ignoring case, whitespace and full-width character differences. It preserves `_`, `%` and other punctuation. An occurrence is a changed sampled frame, not necessarily the first instant a string appeared. Short-lived edits between samples can be missed. Always compare copied symbols to the source before using a command.
+Search uses literal substrings within OCR lines or individual subtitle cues, ignoring case, whitespace and full-width character differences. It preserves `_`, `%` and other punctuation. A screen hit is a changed sampled frame, not necessarily the first instant a string appeared. Short-lived edits between samples can be missed. Always compare copied symbols to the source before using a command.
 
 ## Tests
 

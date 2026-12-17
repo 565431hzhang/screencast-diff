@@ -7,7 +7,7 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import media
+from . import media, subtitles
 from .text import searchable
 
 
@@ -33,6 +33,12 @@ class Library:
                     video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
                     ms INTEGER NOT NULL, lines TEXT NOT NULL, normalized TEXT NOT NULL,
                     image BLOB NOT NULL, UNIQUE(video_id, ms));
+                CREATE TABLE IF NOT EXISTS cues (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+                    ms INTEGER NOT NULL, end_ms INTEGER NOT NULL,
+                    text TEXT NOT NULL, normalized TEXT NOT NULL);
+                CREATE INDEX IF NOT EXISTS cues_by_time ON cues(video_id, ms);
             """)
 
     @contextmanager
@@ -49,7 +55,7 @@ class Library:
     def path(self, video_id):
         return self.root / f'{video_id}.video'
 
-    def add(self, stream, name, interval_ms=1000):
+    def add(self, stream, name, interval_ms=1000, *, cues=None):
         """Copy an upload once; deduplicate independently of the supplied filename."""
         if interval_ms not in (500, 1000, 2000, 5000):
             raise ValueError('Invalid interval')
@@ -68,12 +74,16 @@ class Library:
                 db.execute('BEGIN IMMEDIATE')
                 existing = db.execute('SELECT id FROM videos WHERE digest=?', (digest.hexdigest(),)).fetchone()
                 if existing:
-                    return existing['id'], False
-                video_id = db.execute('''INSERT INTO videos(name, digest, interval_ms, duration_ms, size)
-                                         VALUES (?, ?, ?, ?, ?)''',
-                                      (name, digest.hexdigest(), interval_ms, duration, path.stat().st_size)).lastrowid
-                path.replace(self.path(video_id))
-            return video_id, True
+                    video_id = existing['id']
+                else:
+                    video_id = db.execute('''INSERT INTO videos(name, digest, interval_ms, duration_ms, size)
+                                             VALUES (?, ?, ?, ?, ?)''',
+                                          (name, digest.hexdigest(), interval_ms, duration, path.stat().st_size)).lastrowid
+                if cues:
+                    self._store_cues(db, video_id, cues, replace=False)
+                if not existing:
+                    path.replace(self.path(video_id))
+            return video_id, not existing
         finally:
             path.unlink(missing_ok=True)
 
@@ -81,8 +91,33 @@ class Library:
         with self.db() as db:
             return [dict(row) for row in db.execute('''
                 SELECT id,name,state,interval_ms,progress_ms,duration_ms,size,
-                    (SELECT count(*) FROM frames WHERE video_id=videos.id) AS frames
+                    (SELECT count(*) FROM frames WHERE video_id=videos.id) AS frames,
+                    (SELECT count(*) FROM cues WHERE video_id=videos.id) AS subtitles
                 FROM videos ORDER BY id DESC''')]
+
+    @staticmethod
+    def _store_cues(db, video_id, cues, replace):
+        video = db.execute('SELECT duration_ms FROM videos WHERE id=?', (video_id,)).fetchone()
+        if not video:
+            raise FileNotFoundError('Recording not found')
+        if not replace and db.execute('SELECT 1 FROM cues WHERE video_id=? LIMIT 1', (video_id,)).fetchone():
+            raise FileExistsError('Recording already has subtitles')
+        if video['duration_ms'] and any(c.ms >= video['duration_ms'] for c in cues):
+            raise subtitles.OutOfRange('Subtitle starts beyond the end of the recording')
+        db.execute('DELETE FROM cues WHERE video_id=?', (video_id,))
+        db.executemany('INSERT INTO cues(video_id,ms,end_ms,text,normalized) VALUES (?,?,?,?,?)',
+                       ((video_id, c.ms, c.end_ms, c.text, searchable(c.text)) for c in cues))
+
+    def set_subtitles(self, video_id, cues, *, replace=False):
+        """Attach a validated track, or clear it with an explicit empty replacement."""
+        with self.db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            self._store_cues(db, video_id, cues, replace)
+
+    def track(self, video_id):
+        with self.db() as db:
+            return [subtitles.Cue(*row) for row in db.execute('''
+                SELECT ms,end_ms,text FROM cues WHERE video_id=? ORDER BY ms,id''', (video_id,))]
 
     def pending(self):
         with self.db() as db:
@@ -138,26 +173,47 @@ class Library:
                 db.execute("UPDATE videos SET state='failed' WHERE id=?", (video_id,))
             raise
 
-    def search(self, query='', video_id=None, limit=60, offset=0):
+    def search(self, query='', video_id=None, limit=60, offset=0, *, source='all'):
+        """Page the combined timeline before resolving a cue's preceding still."""
+        if source not in ('all', 'screen', 'subtitles'):
+            raise ValueError('Unknown search source')
         needle = searchable(query)
-        params = [needle]
-        # Queued recordings can still have hits from the previous index.
-        # The worker clears them atomically when it starts the new one.
-        where = "video_id NOT IN (SELECT id FROM videos WHERE state='queued') AND instr(normalized, ?) > 0"
+        where = 'instr(normalized, :needle) > 0'
         if video_id is not None:
-            where += ' AND video_id=?'
-            params.append(video_id)
+            where += ' AND video_id=:video'
+        # A cue retains its own playback time and identity even if many cues
+        # share a still. Reindexing replaces frame IDs, so resolve them live.
         with self.db() as db:
-            rows = db.execute(f'''SELECT id,video_id,ms,lines FROM frames WHERE {where}
-                                  ORDER BY video_id DESC,ms LIMIT ? OFFSET ?''',
-                              (*params, limit + 1, offset)).fetchall()
+            rows = db.execute(f'''
+                WITH hits AS (
+                    SELECT id,video_id,ms,'screen' AS source FROM frames
+                    WHERE :source != 'subtitles' AND {where}
+                      AND video_id NOT IN (SELECT id FROM videos WHERE state='queued')
+                    UNION ALL
+                    SELECT id,video_id,ms,'subtitles' AS source FROM cues
+                    WHERE :source != 'screen' AND {where}
+                    ORDER BY video_id DESC,ms,source,id LIMIT :limit OFFSET :offset
+                )
+                SELECT h.*,f.lines,c.text,c.end_ms,
+                    CASE WHEN h.source='screen' THEN h.id
+                         WHEN v.state='ready' OR (v.state='indexing' AND v.progress_ms>=h.ms)
+                         THEN (SELECT id FROM frames WHERE video_id=h.video_id AND ms<=h.ms
+                               ORDER BY ms DESC LIMIT 1) END AS frame_id
+                FROM hits h JOIN videos v ON v.id=h.video_id
+                LEFT JOIN frames f ON h.source='screen' AND f.id=h.id
+                LEFT JOIN cues c ON h.source='subtitles' AND c.id=h.id
+                ORDER BY h.video_id DESC,h.ms,h.source,h.id''',
+                dict(needle=needle, video=video_id, source=source, limit=limit + 1, offset=offset)).fetchall()
         items = []
         for row in rows[:limit]:
-            lines = json.loads(row['lines'])
-            match = next((i for i, line in enumerate(lines) if needle in searchable(line['text'])), None)
-            items.append({'id': row['id'], 'video_id': row['video_id'], 'ms': row['ms'],
-                          'snippet': lines[match]['text'] if match is not None else '',
-                          'match': match if needle else None})
+            item = dict(row)
+            lines, snippet = item.pop('lines'), item.pop('text')
+            match = None
+            if lines is not None:
+                lines = json.loads(lines)
+                match = next((i for i, line in enumerate(lines) if needle in searchable(line['text'])), None)
+                snippet = lines[match]['text'] if match is not None else ''
+            items.append(dict(item, snippet=snippet, match=match if needle else None))
         return items, len(rows) > limit
 
     def frame(self, frame_id):

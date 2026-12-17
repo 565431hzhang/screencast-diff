@@ -8,6 +8,25 @@ from PIL import Image, ImageDraw, ImageFont
 
 SCENES = [('1m', '30s'), ('10m', '30s'), ('100m', '30s'), ('100m', '90s')]
 
+DEMO_SUBTITLES = '''WEBVTT
+
+00:00.250 --> 00:02.900
+打开 Nginx 配置文件。
+Open the Nginx configuration.
+
+00:03.250 --> 00:05.750
+先把请求体上限提高到 10m。
+Raise the request body limit to 10m.
+
+00:06.500 --> 00:08.950
+上传限制改为 100m，允许更大的文件。
+Set the upload limit to 100m for larger files.
+
+00:09.250 --> 00:12.000
+把读取超时延长到 90 秒。
+Extend the read timeout to 90 seconds.
+'''.encode('utf-8')
+
 
 def font(size):
     for name in ('DejaVuSansMono.ttf', 'consola.ttf', 'Menlo.ttc'):

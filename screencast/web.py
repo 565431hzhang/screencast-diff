@@ -10,12 +10,14 @@ import av
 from flask import Flask, Response, abort, request, send_file
 from werkzeug.exceptions import HTTPException
 
-from .demo import make_demo
+from . import subtitles
+from .demo import DEMO_SUBTITLES, make_demo
 from .library import Library
 from .media import ScreenReader
 from .text import diff_lines
 
 MAX_UPLOAD = 2 * 1024**3
+MAX_REQUEST = MAX_UPLOAD + subtitles.MAX_BYTES + 1024**2  # Video, optional track and multipart headers.
 TYPES = {'.mp4': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mkv': 'video/x-matroska'}
 
 
@@ -40,7 +42,7 @@ def worker(library, jobs):
 
 def create_app(root, *, start_worker=True):
     app = Flask(__name__)
-    app.config['MAX_CONTENT_LENGTH'] = MAX_UPLOAD + 1024**2
+    app.config['MAX_CONTENT_LENGTH'] = MAX_REQUEST
     library = Library(root)
     jobs = queue.Queue()
     if start_worker:
@@ -69,7 +71,8 @@ def create_app(root, *, start_worker=True):
     @app.errorhandler(HTTPException)
     def problem(error):
         response = error.get_response()
-        response.set_data(app.json.dumps({'error': error.name}))
+        code = error.description if error.description in ('badSubtitles', 'largeSubtitles') else error.name
+        response.set_data(app.json.dumps({'error': code}))
         response.content_type = 'application/json'
         return response
 
@@ -81,9 +84,31 @@ def create_app(root, *, start_worker=True):
     def videos():
         return {'videos': library.videos()}
 
-    def enqueue(source, name, interval):
+    def read_subtitles():
+        file = request.files.get('subtitles')
+        if not file or Path(file.filename).suffix.lower() not in ('.srt', '.vtt'):
+            abort(415, description='badSubtitles')
+        data = file.stream.read(subtitles.MAX_BYTES + 1)
+        if len(data) > subtitles.MAX_BYTES:
+            abort(413, description='largeSubtitles')
         try:
-            video_id, added = library.add(source, name, interval)
+            return subtitles.parse(data)
+        except ValueError:
+            abort(422, description='badSubtitles')
+
+    @app.errorhandler(subtitles.OutOfRange)
+    def subtitle_time(_):
+        return {'error': 'subtitleTime'}, 422
+
+    @app.errorhandler(FileExistsError)
+    def existing_track(_):
+        return {'error': 'trackExists'}, 409
+
+    def enqueue(source, name, interval, cues=None):
+        try:
+            video_id, added = library.add(source, name, interval, cues=cues)
+        except subtitles.OutOfRange:
+            raise
         except (av.error.FFmpegError, ValueError):
             abort(422)
         if added:
@@ -98,7 +123,8 @@ def create_app(root, *, start_worker=True):
         if file.stream.seek(0, 2) > MAX_UPLOAD:
             abort(413)
         file.stream.seek(0)
-        return enqueue(file.stream, file.filename, request.form.get('interval', 1000, type=int))
+        cues = read_subtitles() if 'subtitles' in request.files else None
+        return enqueue(file.stream, file.filename, request.form.get('interval', 1000, type=int), cues)
 
     @app.post('/api/demo')
     def demo():
@@ -106,7 +132,29 @@ def create_app(root, *, start_worker=True):
             sample = Path(directory) / 'nginx-demo.mp4'
             make_demo(sample)
             with sample.open('rb') as source:
-                return enqueue(source, sample.name, 1000)
+                result, status = enqueue(source, sample.name, 1000)
+            try:
+                library.set_subtitles(result['id'], subtitles.parse(DEMO_SUBTITLES))
+            except FileExistsError:
+                pass  # Keep any custom track on a previously imported demo.
+            return result, status
+
+    @app.route('/api/videos/<int:video_id>/subtitles', methods=['POST', 'DELETE'])
+    def update_subtitles(video_id):
+        remove = request.method == 'DELETE'
+        cues = [] if remove else read_subtitles()
+        try:
+            library.set_subtitles(video_id, cues, replace=remove or request.form.get('replace') == '1')
+        except FileNotFoundError:
+            abort(404)
+        return {'subtitles': len(cues)}
+
+    @app.get('/api/videos/<int:video_id>/subtitles.vtt')
+    def subtitle_track(video_id):
+        track = library.track(video_id)
+        if not track:
+            abort(404)
+        return Response(subtitles.webvtt(track), mimetype='text/vtt')
 
     @app.post('/api/videos/<int:video_id>/reindex')
     def reindex(video_id):
@@ -142,9 +190,10 @@ def create_app(root, *, start_worker=True):
         query = request.args.get('q', '')
         offset = request.args.get('offset', 0, type=int)
         video_id = request.args.get('video', type=int)
-        if len(query) > 256 or not 0 <= offset <= 10000000:
+        source = request.args.get('source', 'all')
+        if len(query) > 256 or not 0 <= offset <= 10000000 or source not in ('all', 'screen', 'subtitles'):
             abort(400)
-        items, more = library.search(query, video_id, offset=offset)
+        items, more = library.search(query, video_id, offset=offset, source=source)
         return {'items': items, 'more': more}
 
     @app.get('/api/frames/<int:frame_id>')

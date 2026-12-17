@@ -3,7 +3,7 @@ from pathlib import Path
 
 from waitress import serve
 
-from screencast.web import MAX_UPLOAD, create_app
+from screencast.web import MAX_REQUEST, create_app
 
 
 if __name__ == '__main__':
@@ -14,4 +14,4 @@ if __name__ == '__main__':
     args = parser.parse_args()
     app = create_app(args.data)
     print(f'Screencast Diff at http://{args.host}:{args.port}', flush=True)
-    serve(app, host=args.host, port=args.port, threads=6, max_request_body_size=MAX_UPLOAD + 1024**2)
+    serve(app, host=args.host, port=args.port, threads=6, max_request_body_size=MAX_REQUEST)
