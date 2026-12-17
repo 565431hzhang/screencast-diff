@@ -1,0 +1,23 @@
+"""Exercise the full decoder and bundled model, not a mock OCR result."""
+
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from screencast.demo import make_demo
+from screencast.library import Library
+from screencast.media import ScreenReader
+
+
+class RealOCRTest(unittest.TestCase):
+    def test_find_config_changes(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'demo.mp4'
+            make_demo(path)
+            library = Library(Path(tmp) / 'data')
+            with path.open('rb') as source:
+                video_id, _ = library.add(source, path.name)
+            library.process(video_id, ScreenReader())
+            hits, _ = library.search('client_max_body_size')
+            self.assertTrue(any(h['ms'] < 3000 for h in hits), hits)
+            self.assertTrue(any(h['ms'] >= 6000 and '100' in h['snippet'] for h in hits), hits)
