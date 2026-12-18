@@ -8,7 +8,11 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from . import media, speech, speech_model, subtitles
-from .text import searchable
+from .text import change_summary, change_text, searchable
+
+
+SOURCES = ('all', 'screen', 'subtitles', 'changes')
+DIRECTIONS = ('any', 'added', 'removed')
 
 
 class Cancelled(Exception):
@@ -46,6 +50,34 @@ class Library:
                     state TEXT NOT NULL DEFAULT 'queued', percent INTEGER NOT NULL DEFAULT 0,
                     error TEXT);
             """)
+            self._ensure_changes(db)
+
+    @staticmethod
+    def _save_change(db, frame_id, previous, texts):
+        previous_id, before = previous
+        removed, added = change_text(before, texts)
+        db.execute('INSERT INTO frame_changes(frame_id,previous_id,removed,added) VALUES (?,?,?,?)',
+                   (frame_id, previous_id, removed, added))
+
+    @classmethod
+    def _ensure_changes(cls, db):
+        # Create and backfill atomically. A restart after an interrupted upgrade
+        # retries the migration without decoding media or touching frame IDs.
+        db.execute('BEGIN IMMEDIATE')
+        if db.execute("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='frame_changes'").fetchone():
+            return
+        db.execute('''CREATE TABLE frame_changes (
+            frame_id INTEGER PRIMARY KEY REFERENCES frames(id) ON DELETE CASCADE,
+            previous_id INTEGER NOT NULL REFERENCES frames(id) ON DELETE CASCADE,
+            removed TEXT, added TEXT)''')
+        db.execute('CREATE INDEX changes_by_previous ON frame_changes(previous_id)')
+        video_id = previous = None
+        for row in db.execute('SELECT id,video_id,lines FROM frames ORDER BY video_id,ms'):
+            texts = [line['text'] for line in json.loads(row['lines'])]
+            if row['video_id'] == video_id:
+                cls._save_change(db, row['id'], previous, texts)
+            video_id = row['video_id']
+            previous = row['id'], texts
 
     @contextmanager
     def db(self):
@@ -224,12 +256,19 @@ class Library:
                                   (ms, duration, video_id)).rowcount:
                     raise Cancelled
 
+        previous = None
+
         def save(ms, lines, image):
+            nonlocal previous
+            texts = [line['text'] for line in lines]
+            content = '\n'.join(map(searchable, texts))
             with self.db() as db:
-                content = '\n'.join(searchable(line['text']) for line in lines)
-                db.execute('''INSERT INTO frames (video_id, ms, lines, normalized, image)
-                              VALUES (?, ?, ?, ?, ?)''',
-                           (video_id, ms, json.dumps(lines, ensure_ascii=False), content, image))
+                frame_id = db.execute('''INSERT INTO frames (video_id, ms, lines, normalized, image)
+                                         VALUES (?, ?, ?, ?, ?)''',
+                                      (video_id, ms, json.dumps(lines, ensure_ascii=False), content, image)).lastrowid
+                if previous is not None:
+                    self._save_change(db, frame_id, previous, texts)
+            previous = frame_id, texts
 
         try:
             duration = media.index(self.path(video_id), reader, job[0], progress, save)
@@ -243,11 +282,40 @@ class Library:
                 db.execute("UPDATE videos SET state='failed' WHERE id=?", (video_id,))
             raise
 
-    def search(self, query='', video_id=None, limit=60, offset=0, *, source='all'):
-        """Page the combined timeline before resolving a cue's preceding still."""
-        if source not in ('all', 'screen', 'subtitles'):
-            raise ValueError('Unknown search source')
+    def _search_changes(self, needle, video_id, limit, offset, direction):
+        # NULL denotes an absent side. Even an empty query requires at least
+        # one changed line on the requested side. Page before reading OCR JSON.
+        scope = 'AND f.video_id=:video' if video_id is not None else ''
+        with self.db() as db:
+            rows = db.execute(f'''
+                WITH hits AS (
+                    SELECT f.id, f.video_id, f.ms, c.previous_id
+                    FROM frames f JOIN frame_changes c ON c.frame_id=f.id
+                    WHERE f.video_id NOT IN (SELECT id FROM videos WHERE state='queued') {scope}
+                      AND ((:direction != 'removed' AND instr(c.added,:needle)>0)
+                        OR (:direction != 'added' AND instr(c.removed,:needle)>0))
+                    ORDER BY f.video_id DESC,f.ms LIMIT :limit OFFSET :offset
+                )
+                SELECT h.*, p.ms AS previous_ms, p.lines AS old_lines, f.lines AS new_lines
+                FROM hits h JOIN frames p ON p.id=h.previous_id JOIN frames f ON f.id=h.id
+                ORDER BY h.video_id DESC,h.ms''',
+                dict(needle=needle, direction=direction, video=video_id, limit=limit + 1, offset=offset)).fetchall()
+        items = []
+        for row in rows[:limit]:
+            hit = dict(row)
+            before = [line['text'] for line in json.loads(hit.pop('old_lines'))]
+            after = [line['text'] for line in json.loads(hit.pop('new_lines'))]
+            summary = change_summary(before, after, needle, direction)
+            items.append(dict(hit, source='changes', frame_id=hit['id'], end_ms=None, **summary))
+        return items, len(rows) > limit
+
+    def search(self, query='', video_id=None, limit=60, offset=0, *, source='all', direction='any'):
+        """Changes are an alternate view of screen frames, separate from the combined timeline."""
+        if source not in SOURCES or direction not in DIRECTIONS or (source != 'changes' and direction != 'any'):
+            raise ValueError('Unknown search source or change direction')
         needle = searchable(query)
+        if source == 'changes':
+            return self._search_changes(needle, video_id, limit, offset, direction)
         where = 'instr(normalized, :needle) > 0'
         if video_id is not None:
             where += ' AND video_id=:video'

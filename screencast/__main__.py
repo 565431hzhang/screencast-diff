@@ -5,7 +5,7 @@ from pathlib import Path
 
 from . import speech, speech_model, subtitles
 from .demo import DEMO_SUBTITLES, make_demo
-from .library import Library
+from .library import DIRECTIONS, SOURCES, Library
 from .media import ScreenReader
 
 
@@ -27,10 +27,16 @@ def main():
     transcribe.add_argument('video_id', type=int)
     transcribe.add_argument('--language', choices=speech.LANGUAGES, default='auto')
     transcribe.add_argument('--download-model', action='store_true', help='Fetch the model if not already installed')
-    search = commands.add_parser('search', help='Find screen text or subtitles across recordings')
-    search.add_argument('query')
-    search.add_argument('--source', choices=['all', 'screen', 'subtitles'], default='all')
+    search = commands.add_parser('search', help='Find screen text, subtitles or changed lines across recordings')
+    search.add_argument('query', nargs='?', help='Omit to list every edit in changes mode')
+    search.add_argument('--source', choices=SOURCES, default='all')
+    search.add_argument('--direction', choices=DIRECTIONS, default='any', help='Filter changed lines by side')
     args = parser.parse_args()
+    if args.command == 'search' and args.source != 'changes':
+        if args.direction != 'any':
+            parser.error('--direction requires --source changes')
+        if args.query is None:
+            parser.error('a search query is required outside changes mode')
     library = Library(args.data)
     if args.command in ('speech-model', 'transcribe'):
         try:
@@ -57,10 +63,17 @@ def main():
         names = {v['id']: v['name'] for v in library.videos()}
         offset = 0
         while True:
-            items, more = library.search(args.query, offset=offset, source=args.source)
+            items, more = library.search(args.query or '', offset=offset, source=args.source, direction=args.direction)
             for item in items:
-                text = item['snippet'].replace('\n', ' ')
-                print(f"{names[item['video_id']]}\t{item['ms'] / 1000:.3f}s\t{item['source']}\t{text}")
+                name = names[item['video_id']]
+                if args.source == 'changes':
+                    print(f"{name}\t{item['previous_ms'] / 1000:.3f}s -> {item['ms'] / 1000:.3f}s")
+                    for line in item['preview']:
+                        if args.direction == 'any' or line['matched']:
+                            print(('- ' if line['type'] == 'removed' else '+ ') + line['text'])
+                else:
+                    text = item['snippet'].replace('\n', ' ')
+                    print(f"{name}\t{item['ms'] / 1000:.3f}s\t{item['source']}\t{text}")
             if not more:
                 return
             offset += len(items)

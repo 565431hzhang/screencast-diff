@@ -20,6 +20,7 @@ jobs:
         run: |
           node --input-type=module --check < screencast/static/ui.js
           node --input-type=module --check < screencast/static/app.js
+          node --test tests/selection.test.mjs
       - name: Build the local image
         run: docker compose build
       - name: Test SQLite, video decoding, offline OCR and HTTP endpoints
@@ -30,6 +31,11 @@ jobs:
         run: |
           docker compose up -d --wait --wait-timeout 90
           curl -fsS http://127.0.0.1:7921/api/videos
+      - name: Check edit search and playback in Chrome
+        timeout-minutes: 4
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
+          node tests/browser.mjs
       - name: Clean up test volumes
         if: always()
         run: docker compose down --volumes

@@ -1,4 +1,5 @@
 import { $, t, language, toggleLanguage, caption, title, el, icon, clock } from './ui.js';
+import { selectView } from './selection.js';
 
 const player = $('#player');
 const query = $('#query');
@@ -6,7 +7,7 @@ const scope = $('#scope');
 const importer = $('#import-modal');
 const library = $('#library-modal');
 let videos = [], hits = [], files = [], sidecars = [], source = 'all';
-let frame, active = -1, mode = 'text', more = false;
+let view, active = -1, mode = 'text', more = false, direction = 'any';
 let searchId = 0, selectionId = 0, refreshId = 0, filterTimer, pollTimer, toastTimer;
 const byId = id => videos.find(v => v.id === id);
 const busy = v => ['queued', 'indexing'].includes(v.state);
@@ -73,16 +74,30 @@ function localize() {
   title($('#clear-sidecar'), 'clearTrack');
   title($('#copy-cue'), 'copyCue');
   $('#sources').setAttribute('aria-label', t('sources'));
+  $('#directions').setAttribute('aria-label', t('direction'));
+  $('#edit-sides').setAttribute('aria-label', t('range'));
   setSource(source);
   intervals($('#interval'), $('#interval').value || 1000);
   $('#image').alt = t('selected');
 }
+function setDirection(value) {
+  direction = value;
+  for (const btn of document.querySelectorAll('#directions button')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.direction === direction));
+  }
+}
 function setSource(value) {
+  if (source !== value) {
+    if (value === 'changes') mode = 'diff';
+    else if (source === 'changes') mode = 'text';
+    setDirection('any');
+  }
   source = value;
+  $('#directions').hidden = source !== 'changes';
   for (const btn of document.querySelectorAll('#sources button')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.source === source));
   }
-  const key = { all: 'search', screen: 'searchScreen', subtitles: 'searchTrack' }[source];
+  const key = { all: 'search', screen: 'searchScreen', subtitles: 'searchTrack', changes: 'searchChanges' }[source];
   title(query, key);
   query.placeholder = t(key);
 }
@@ -160,7 +175,7 @@ function showLibrary() {
       const modal = $('#delete-modal');
       modal.showModal();
       $('#confirm-remove').onclick = async () => {
-        if (frame?.video_id === v.id) stopPlayback();
+        if (view?.hit.video_id === v.id) stopPlayback();
         try {
           await api(`videos/${v.id}`, 'DELETE');
           modal.close();
@@ -298,8 +313,11 @@ async function refresh(focusVideo, polling = false) {
     drawJobs();
     if (!videos.length) {
       stopPlayback();
-      frame = null;
+      searchId++;
+      selectionId++;
+      view = null;
       hits = [];
+      more = false;
       return;
     }
     if (!polling || changed) await search({ preserve: polling });
@@ -316,6 +334,14 @@ function showEmpty() {
   const job = current.find(busy);
   const failed = current.some(v => v.state === 'failed');
   const filtered = query.value.trim();
+  if (source === 'changes' && !job && !failed) {
+    $('#empty-title').textContent = t('noEdits');
+    $('#empty-text').textContent = t('editHint');
+    $('#fix').hidden = false;
+    $('#fix').textContent = t('seeScreen');
+    $('#fix').onclick = () => { setSource('screen'); search(); };
+    return;
+  }
   if (source === 'subtitles' && !current.some(v => v.subtitles)) {
     const audio = current.find(speaking) || current.find(v => v.speech_error);
     $('#empty-title').textContent = audio && speaking(audio) ? t('generated') : t('noSubtitles');
@@ -335,6 +361,7 @@ async function search({ append = false, preserve = false } = {}) {
   const seq = ++searchId;
   const params = new URLSearchParams({ q: query.value, source, offset: append ? hits.length : 0 });
   if (scope.value) params.set('video', scope.value);
+  if (source === 'changes') params.set('direction', direction);
   try {
     const data = await api('search?' + params);
     if (seq !== searchId) return;
@@ -348,11 +375,12 @@ async function search({ append = false, preserve = false } = {}) {
     if (!hits.length) {
       selectionId++;
       stopPlayback();
-      frame = null;
+      view = null;
+      $('#edit-bar').hidden = true;
       $('#detail').hidden = true;
       showEmpty();
-    } else if (idx < 0 || !frame) await select(active);
-    else if (frame.id !== hits[active].frame_id) await select(active, false, true);
+    } else if (idx < 0 || !view) await select(active);
+    else if (view.frame.id !== hits[active].frame_id) await select(active, false, true);
     else drawRail();
   } catch (error) { if (seq === searchId) fail(error); }
 }
@@ -374,31 +402,42 @@ function highlight(node, text) {
 }
 function drawResults() {
   $('#count').textContent = hits.length + (more ? '+' : '');
-  $('#results-label').textContent = t(query.value.trim() ? 'results' : 'frames');
+  $('#results-label').textContent = t(source === 'changes' ? 'edits' : query.value.trim() ? 'results' : 'frames');
   const list = $('#results');
   list.replaceChildren();
   hits.forEach((hit, i) => {
-    const row = el('button', 'result');
+    const edit = hit.source === 'changes';
+    const row = el('button', edit ? 'result edit' : 'result');
     row.setAttribute('aria-current', String(i === active));
-    const thumb = el('span', 'thumbnail');
-    if (hit.frame_id) {
-      const image = el('img', '');
-      image.alt = '';
-      image.loading = 'lazy';
-      image.src = `/api/frames/${hit.frame_id}/image`;
-      thumb.append(image);
-    } else thumb.append(icon('subtitles'));
-    if (hit.source === 'subtitles') {
-      const badge = el('span', 'cue-badge', t('subtitles'));
-      thumb.append(badge);
-    }
     const info = el('span', 'entry');
     const meta = el('span', 'meta');
-    meta.append(el('time', '', clock(hit.ms)), el('span', 'file', byId(hit.video_id)?.name));
-    const snippet = el('code', hit.source === 'subtitles' ? 'spoken' : '', hit.snippet || t('blank'));
-    highlight(snippet, hit.snippet);
-    info.append(meta, snippet);
-    row.append(thumb, info);
+    const time = edit ? `${clock(hit.previous_ms)} → ${clock(hit.ms)}` : clock(hit.ms);
+    meta.append(el('time', '', time), el('span', 'file', byId(hit.video_id)?.name));
+    info.append(meta);
+    if (edit) {
+      for (const line of hit.preview) {
+        const code = el('code', line.type);
+        const text = el('span', '', line.text.trimStart());
+        if (line.matched) highlight(text, text.textContent);
+        code.append(line.type === 'added' ? '+' : '−', text);
+        info.append(code);
+      }
+    } else {
+      const thumb = el('span', 'thumbnail');
+      if (hit.frame_id) {
+        const image = el('img', '');
+        image.alt = '';
+        image.loading = 'lazy';
+        image.src = `/api/frames/${hit.frame_id}/image`;
+        thumb.append(image);
+      } else thumb.append(icon('subtitles'));
+      if (hit.source === 'subtitles') thumb.append(el('span', 'cue-badge', t('subtitles')));
+      const snippet = el('code', hit.source === 'subtitles' ? 'spoken' : '', hit.snippet || t('blank'));
+      highlight(snippet, hit.snippet);
+      info.append(snippet);
+      row.append(thumb);
+    }
+    row.append(info);
     row.onclick = () => select(i, true);
     list.append(row);
   });
@@ -417,24 +456,28 @@ function stopPlayback() {
   caption($('#play'), 'play', 'play');
 }
 function showStill() {
-  $('#still').hidden = !player.hidden || !frame?.id;
-  $('#no-still').hidden = !player.hidden || !!frame?.id;
-  $('#expand').disabled = !frame?.id;
-  $('.inspector').hidden = !frame?.id;
+  const hasStill = !!view?.screen.id;
+  $('#still').hidden = !player.hidden || !hasStill;
+  $('#no-still').hidden = !player.hidden || hasStill;
+  $('#expand').disabled = !hasStill;
+  $('.inspector').hidden = !hasStill;
 }
-function play() {
-  if (!player.hidden) { stopPlayback(); return; }
-  const selected = hits[active];
-  if (!selected) return;
+function play(replay = false) {
+  if (!player.hidden) {
+    stopPlayback();
+    if (!replay) return;
+  }
+  if (!view) return;
+  const selected = view.hit;
+  const start = (replay ? view.replayMs : view.ms) / 1000;
   function unavailable() {
-    if (selected.id === hits[active]?.id && selected.source === hits[active]?.source && !player.hidden) {
+    if (player.onerror === unavailable && !player.hidden) {
       stopPlayback();
       toast(t('unsupported'));
     }
   }
   player.onerror = unavailable;
   player.onloadedmetadata = () => {
-    const start = selected.ms / 1000;
     if (start === 0) {
       player.play().catch(unavailable);
       return;
@@ -468,6 +511,7 @@ function outline(line) {
   Object.assign(focus.style, { left: `${l * 100}%`, top: `${top * 100}%`, width: `${(r - l) * 100}%`, height: `${(bottom - top) * 100}%` });
 }
 function drawRail() {
+  const { frame, ms } = view;
   const duration = byId(frame.video_id)?.duration_ms || 1;
   const percent = ms => `${Math.min(100, 100 * ms / duration)}%`;
   $('#marks').replaceChildren();
@@ -480,7 +524,6 @@ function drawRail() {
     dot.onclick = () => select(i);
     $('#marks').append(dot);
   });
-  const ms = hits[active].ms;
   $('#cursor').style.left = percent(ms);
   $('#time').textContent = clock(ms);
   $('#length').textContent = clock(duration);
@@ -488,32 +531,51 @@ function drawRail() {
   $('#prev').disabled = !active;
   $('#next').disabled = active === hits.length - 1 && !more;
 }
+function showView(next) {
+  view = next;
+  const { edit, before, frame, screen } = view;
+  $('#edit-bar').hidden = !edit;
+  if (edit) {
+    if (!player.hidden) stopPlayback();
+    $('#side-before time').textContent = clock(frame.previous.ms);
+    $('#side-after time').textContent = clock(frame.ms);
+    $('#side-before').setAttribute('aria-pressed', String(before));
+    $('#side-after').setAttribute('aria-pressed', String(!before));
+  }
+  $('#still').classList.toggle('before', before);
+  if (screen.id) $('#image').src = `/api/frames/${screen.id}/image`;
+  showStill();
+  drawRail();
+  inspectFrame();
+}
 function inspectFrame() {
-  if (!frame) return;
+  if (!view) return;
+  const { hit, frame, screen, edit, match } = view;
   const diff = mode === 'diff';
   $('#diff').setAttribute('aria-pressed', String(diff));
   $('#text').setAttribute('aria-pressed', String(!diff));
   const change = $('#compare');
-  change.hidden = !diff || !frame.previous;
+  change.hidden = !diff || !frame.previous || edit;
   change.replaceChildren();
   if (!change.hidden) {
     const before = el('button', 'link', `${t('before')}  ${clock(frame.previous.ms)}`);
     before.onclick = () => enlarge(frame.previous.id);
     change.append(before, el('span', '', ` → ${clock(frame.ms)}`));
   }
-  const lines = diff ? frame.diff : frame.lines;
+  const lines = diff ? frame.diff : screen.lines;
   const container = $('#lines');
   container.replaceChildren();
-  const match = hits[active]?.match;
-  const selected = frame.lines[match];
-  const markMatch = () => outline(selected);
+  const matches = new Set(diff ? hit.matches : [match]);
+  const markMatch = () => outline(screen.lines[match]);
   markMatch();
   if (!lines.length) container.append(el('p', 'notice', t(diff ? (frame.previous ? 'unchanged' : 'first') : 'blank')));
   const prefix = line => line.type === 'added' ? '+ ' : line.type === 'removed' ? '- ' : '';
   lines.forEach((line, i) => {
     const row = el('div', `line ${line.type || ''}`);
-    if (!diff && i === match) row.classList.add('found');
+    const matched = matches.has(i);
+    if (matched) row.classList.add('found');
     const text = el('code', '', line.text);
+    if (matched) highlight(text, line.text);
     const button = el('button', 'line-copy');
     title(button, 'line');
     button.append(icon('copy'));
@@ -537,15 +599,13 @@ async function select(i, jump = false, keepPlaying = false) {
   const seq = ++selectionId;
   if (!keepPlaying) stopPlayback();
   try {
-    const data = hit.frame_id ? await api(`frames/${hit.frame_id}`) :
+    const edit = hit.source === 'changes';
+    const data = hit.frame_id ? await api(`frames/${hit.frame_id}${edit ? '?include_previous=1' : ''}`) :
       { id: null, video_id: hit.video_id, lines: [], diff: [] };
     if (seq !== selectionId || hit !== hits[i]) return;
-    frame = data;
     active = i;
     $('#detail').hidden = false;
-    $('#name').textContent = byId(frame.video_id)?.name;
-    if (frame.id) $('#image').src = `/api/frames/${frame.id}/image`;
-    showStill();
+    $('#name').textContent = byId(hit.video_id)?.name;
     $('#cue').hidden = hit.source !== 'subtitles';
     if (hit.source === 'subtitles') {
       $('#cue time').textContent = `${clock(hit.ms)} – ${clock(hit.end_ms)}`;
@@ -556,8 +616,7 @@ async function select(i, jump = false, keepPlaying = false) {
     document.querySelectorAll('.result').forEach((row, j) => row.setAttribute('aria-current', String(i === j)));
     const target = $('#results').children[active];
     if (target) target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    drawRail();
-    inspectFrame();
+    showView(selectView(hit, data));
     if (jump && matchMedia('(max-width: 760px)').matches) $('#detail').scrollIntoView({ block: 'start' });
   } catch (error) { if (seq === selectionId) fail(error); }
 }
@@ -675,6 +734,10 @@ for (const btn of document.querySelectorAll('#sources button')) btn.onclick = ()
   setSource(btn.dataset.source);
   search();
 };
+for (const btn of document.querySelectorAll('#directions button')) btn.onclick = () => {
+  setDirection(btn.dataset.direction);
+  search();
+};
 $('#pick-sidecar').onclick = () => $('#sidecar').click();
 $('#sidecar').onchange = e => {
   sidecars = Array.from(e.target.files);
@@ -694,9 +757,11 @@ $('#drop').ondrop = e => {
   if (!$('#file').disabled) choose(e.dataTransfer.files);
 };
 $('#upload').onclick = () => add(false);
-$('#expand').onclick = () => enlarge(frame.id);
-$('#still').onclick = () => enlarge(frame.id);
-$('#play').onclick = play;
+$('#expand').onclick = $('#still').onclick = () => enlarge(view.screen.id);
+$('#side-before').onclick = () => showView(selectView(view.hit, view.frame, true));
+$('#side-after').onclick = () => showView(selectView(view.hit, view.frame, false));
+$('#play').onclick = () => play();
+$('#replay').onclick = () => play(true);
 $('#next').onclick = () => select(active + 1);
 $('#prev').onclick = () => select(active - 1);
 $('#more').onclick = () => search({ append: true });

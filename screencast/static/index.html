@@ -43,6 +43,12 @@
             <button data-source="all" data-label="both" aria-pressed="true"></button>
             <button data-source="screen" data-label="screen" aria-pressed="false"></button>
             <button data-source="subtitles" data-label="subtitles" aria-pressed="false"></button>
+            <button data-source="changes" data-label="changes" aria-pressed="false"></button>
+          </div>
+          <div id="directions" role="group" hidden>
+            <button data-direction="any" data-label="anyEdit" aria-pressed="true"></button>
+            <button data-direction="added" data-label="added" aria-pressed="false"></button>
+            <button data-direction="removed" data-label="removed" aria-pressed="false"></button>
           </div>
         </div>
         <div class="summary"><strong id="results-label"></strong><span id="count"></span></div>
@@ -54,6 +60,13 @@
         <section id="placeholder" hidden><span data-icon="film"></span><h2 id="empty-title"></h2><p id="empty-text"></p><button id="fix" hidden></button></section>
         <article id="detail" hidden>
           <div class="detail-bar"><h2 id="name"></h2><div class="arrows"><button id="prev" data-icon="left"></button><span id="position"></span><button id="next" data-icon="right"></button></div></div>
+          <div id="edit-bar" hidden>
+            <div id="edit-sides" role="group">
+              <button id="side-before"><span data-label="editBefore"></span><time></time></button>
+              <button id="side-after"><span data-label="editAfter"></span><time></time></button>
+            </div>
+            <button id="replay" data-label="replay" data-icon="retry"></button>
+          </div>
           <div class="viewer">
             <div id="still"><img id="image" alt=""><div id="focus" hidden></div></div>
             <div id="no-still" hidden><span data-icon="subtitles"></span><span data-label="noStill"></span></div>

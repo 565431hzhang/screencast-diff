@@ -130,7 +130,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual(self.library.videos()[0]['subtitles'], 0)
 
     def test_demo_and_assets(self):
-        for path in ['/', '/static/ui.js', '/static/app.js', '/static/style.css', '/static/mark.svg']:
+        for path in ['/', '/static/ui.js', '/static/selection.js', '/static/app.js', '/static/style.css', '/static/mark.svg']:
             with self.client.get(path) as response:
                 self.assertEqual(response.status_code, 200)
                 self.assertIn("default-src 'self'", response.headers['Content-Security-Policy'])

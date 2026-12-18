@@ -227,9 +227,16 @@ def create_app(root, *, start_worker=True):
         offset = request.args.get('offset', 0, type=int)
         video_id = request.args.get('video', type=int)
         source = request.args.get('source', 'all')
-        if len(query) > 256 or not 0 <= offset <= 10000000 or source not in ('all', 'screen', 'subtitles'):
+        direction = request.args.get('direction', 'any')
+        if len(query) > 256 or not 0 <= offset <= 10000000:
             abort(400)
-        items, more = library.search(query, video_id, offset=offset, source=source)
+        try:
+            items, more = library.search(query, video_id, offset=offset, source=source, direction=direction)
+        except ValueError:
+            abort(400)
+        if source == 'changes':
+            for item in items:
+                item['preview'] = item['preview'][:2]
         return {'items': items, 'more': more}
 
     @app.get('/api/frames/<int:frame_id>')
@@ -240,6 +247,8 @@ def create_app(root, *, start_worker=True):
         previous = item.pop('previous')
         if previous:
             item['previous'] = {'id': previous['id'], 'ms': previous['ms']}
+            if request.args.get('include_previous') == '1':
+                item['previous']['lines'] = previous['lines']
             item['diff'] = diff_lines([l['text'] for l in previous['lines']], [l['text'] for l in item['lines']])
         else:
             item['previous'] = None

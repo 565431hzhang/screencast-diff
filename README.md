@@ -24,6 +24,15 @@ Open [localhost:7921](http://localhost:7921) and click **Try the demo** to rende
 - Samples are 1 second apart by default. Pick 0.5 seconds for quick edits or 2–5 seconds to reduce CPU work. Repeated adjacent screen text is collapsed. **Changes** compares OCR lines with the preceding indexed frame in the same video, not a source-code revision history.
 - The Compose service listens on loopback and stores video copies, subtitles, OCR text and stills in a named volume. `docker compose down` preserves that volume. Keep the service private: it is a single-user app without login. For a remote host, use a private tunnel or authenticated reverse proxy. Import only trusted recordings.
 
+## Find when a line changed
+
+Choose **Edits** and search for `client_max_body_size` in the demo. The line appears in four indexed frames, but only **00:03** and **00:06** change it. Search for `10m` instead: **+ Added** finds when it appeared and **− Removed** finds when it disappeared. An empty query lists all transitions with changed text. **All** still combines screen text and subtitles without duplicating the edits.
+
+- Each result compares two consecutive indexed screens in the same recording. Select **Before** or **After** to inspect the original screenshot, copy its text or play from that timestamp. **Replay edit** starts up to two seconds before the newer frame. Use the arrow keys to step through the results.
+- A transition appears once even if several lines match. The first screen is the baseline. Scrolling, switching windows and OCR errors can also change the visible text. Older libraries build this index once from saved OCR text, without reading the videos again.
+
+**变更检索**：在示例录屏中切换到「变更」，搜索 `10m`。「新增」定位到 `00:03`，「移除」定位到 `00:06`。可在「变更前 / 变更后」切换原图和文字，或点击「回放变更」从变化前两秒开始播放。清空关键词可浏览所有画面文字变化。滚动、切换窗口或识别误差也会形成变更记录。
+
 ## Search subtitles alongside code
 
 Try the demo and search for `upload limit`. The subtitle starts at **00:06.500**. **Play here** seeks to that exact time, while **Changes** compares the code at **00:06** to the preceding indexed image at **00:03**. Use **All**, **Screen** or **Subtitles** to filter results. Multiple cues can share a still and remain separate search results.
@@ -58,11 +67,13 @@ For command-line use, stop the web process first. Only run one indexer per data 
 ```sh
 python -m screencast demo
 python -m screencast search client_max_body_size
+python -m screencast search --source changes
+python -m screencast search 10m --source changes --direction removed
 python -m screencast search "upload limit" --source subtitles
 python -m screencast index recording.mp4 --interval-ms 1000 --subtitles recording.srt
 ```
 
-To attach a track to an existing video, use the `id` printed by `index`, for example `python -m screencast subtitles 1 lesson.vtt`. Add `--replace` to replace the current track. Search accepts `--source all`, `--source screen` and `--source subtitles`.
+To attach a track to an existing video, use the `id` printed by `index`, for example `python -m screencast subtitles 1 lesson.vtt`. Add `--replace` to replace the current track. Search accepts `--source all`, `screen`, `subtitles` or `changes`. For `changes`, `--direction added` or `--direction removed` limits output to matching lines on that side. The default shows both sides of a one-line replacement.
 
 To transcribe an indexed recording without subtitles, use the same video ID:
 
@@ -81,6 +92,9 @@ Search uses literal substrings within OCR lines or individual subtitle cues, ign
 
 ```sh
 python -m unittest discover -s tests -v
+node --test tests/selection.test.mjs
 ```
+
+The selection tests use Node.js 22.12+ or 24. CI also runs `tests/browser.mjs` against a fresh Compose library in Chrome. It generates the demo, searches for edits, switches screenshots and measures when playback starts for both sides, replay and subtitles.
 
 Licensed under [Apache-2.0](LICENSE). Third-party libraries and OCR models retain their own licenses.

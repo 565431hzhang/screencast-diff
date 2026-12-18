@@ -30,3 +30,9 @@ class RealOCRTest(unittest.TestCase):
             self.assertNotIn('8', text)
             braces, _ = library.search('}')
             self.assertEqual(braces[0]['snippet'], '    }')
+
+            # The last scene edits the timeout, not the still-visible limit.
+            edits, _ = library.search('client_max_body_size', source='changes')
+            self.assertEqual([row['ms'] for row in edits], [3000, 6000])
+            self.assertEqual(edits[-1]['previous_ms'], 3000)
+            self.assertIn('100', edits[-1]['preview'][-1]['text'])
