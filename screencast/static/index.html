@@ -51,7 +51,10 @@
             <button data-direction="removed" data-label="removed" aria-pressed="false"></button>
           </div>
         </div>
-        <div class="summary"><strong id="results-label"></strong><span id="count"></span></div>
+        <div class="summary">
+          <span><strong id="results-label"></strong> <span id="count"></span></span>
+          <button class="quiet" id="export-notes" data-label="exportNotes" data-icon="download" aria-haspopup="dialog" hidden></button>
+        </div>
         <div id="results"></div>
         <button class="quiet" id="more" data-label="more" hidden></button>
       </aside>
@@ -94,6 +97,21 @@
       </div>
     </section>
   </main>
+  <dialog id="notes-modal" aria-labelledby="notes-heading">
+    <div class="dialog-head"><h2 id="notes-heading" data-label="notes"></h2><button data-close data-icon="close" class="quiet"></button></div>
+    <label>
+      <input id="notes-all" type="radio" name="notes-scope" checked>
+      <span><strong data-label="allMatches"></strong><small id="notes-filters"></small></span>
+    </label>
+    <label>
+      <input id="notes-current" type="radio" name="notes-scope">
+      <span><strong data-label="thisEdit"></strong><small><time id="notes-range"></time> · <span id="notes-name"></span></small></span>
+    </label>
+    <div class="foot">
+      <label><input id="notes-subtitles" type="checkbox" checked><span data-label="withSubtitles"></span></label>
+      <a id="download-notes" class="primary" data-label="downloadNotes" download></a>
+    </div>
+  </dialog>
   <dialog id="import-modal">
     <div class="dialog-head"><h2 data-label="import"></h2><button data-close data-icon="close" class="quiet"></button></div>
     <label class="drop" id="drop"><span data-icon="upload"></span><strong id="chosen" data-label="choose"></strong><small>MP4 / MOV / WebM / MKV · 2 GB</small><input type="file" id="file" accept=".mp4,.mov,.webm,.mkv,.srt,.vtt" multiple></label>

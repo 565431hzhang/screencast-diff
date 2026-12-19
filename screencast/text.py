@@ -1,6 +1,7 @@
 """Normalize queries without changing copied OCR text or dropping punctuation."""
 
 from difflib import SequenceMatcher
+from itertools import groupby
 from unicodedata import normalize
 
 
@@ -32,11 +33,23 @@ def change_text(before, after):
     return tuple('\n'.join(sides[side]) if sides[side] else None for side in ('removed', 'added'))
 
 
+def _match(row, needle, direction):
+    _, side, _, text = row
+    return direction in ('any', side) and needle in searchable(text)
+
+
+def change_blocks(before, after, needle, direction):
+    """Keep both sides of matching edits, but omit blocks separated by unchanged lines."""
+    for _, group in groupby(_changed_rows(before, after), key=lambda row: row[0]):
+        rows = list(group)
+        if any(_match(row, needle, direction) for row in rows):
+            yield [(side, text) for _, side, _, text in rows]
+
+
 def change_summary(before, after, needle, direction):
     """One hit per transition. Only pair lines for an unambiguous 1:1 edit."""
     rows = list(_changed_rows(before, after))
-    matches = [i for i, (_, side, _, text) in enumerate(rows)
-               if direction in ('any', side) and needle in searchable(text)]
+    matches = [i for i, row in enumerate(rows) if _match(row, needle, direction)]
     first = matches[0]
     block = rows[first][0]
     group = [i for i, row in enumerate(rows) if row[0] == block]

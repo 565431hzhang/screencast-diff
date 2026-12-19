@@ -5,14 +5,25 @@ import json
 import sqlite3
 import tempfile
 from contextlib import contextmanager
+from itertools import groupby
 from pathlib import Path
 
-from . import media, speech, speech_model, subtitles
-from .text import change_summary, change_text, searchable
+from . import media, notes, speech, speech_model, subtitles
+from .text import change_blocks, change_summary, change_text, searchable
 
 
 SOURCES = ('all', 'screen', 'subtitles', 'changes')
 DIRECTIONS = ('any', 'added', 'removed')
+
+
+def positive_id(value):
+    """Reject invalid scopes instead of falling back to the whole library."""
+    if not (value.isascii() and value.isdecimal()):
+        raise ValueError('Expected a numeric recording or frame ID')
+    number = int(value)
+    if not 0 < number < 2**63:
+        raise ValueError('Recording or frame ID out of range')
+    return number
 
 
 class Cancelled(Exception):
@@ -282,32 +293,62 @@ class Library:
                 db.execute("UPDATE videos SET state='failed' WHERE id=?", (video_id,))
             raise
 
+    @staticmethod
+    def _change_rows(db, needle, video_id, direction, *, limit=-1, offset=0, frame_id=None):
+        # Keep videos outermost so SQLite can walk the (video_id, ms) index
+        # forward per recording, without sorting a whole export of OCR text.
+        scope = 'AND v.id=:video' if video_id is not None else ''
+        if frame_id is not None:
+            scope += ' AND f.id=:frame'
+        return db.execute(f'''
+            SELECT f.id, f.video_id, v.name, f.ms, c.previous_id, p.ms AS previous_ms,
+                p.lines AS old_lines, f.lines AS new_lines,
+                (SELECT ms FROM frames WHERE video_id=f.video_id AND ms>f.ms ORDER BY ms LIMIT 1) AS next_ms
+            FROM videos v CROSS JOIN frames f ON f.video_id=v.id
+            JOIN frame_changes c ON c.frame_id=f.id JOIN frames p ON p.id=c.previous_id
+            WHERE v.state!='queued' {scope}
+              AND ((:direction != 'removed' AND instr(c.added,:needle)>0)
+                OR (:direction != 'added' AND instr(c.removed,:needle)>0))
+            ORDER BY v.id DESC,f.ms LIMIT :limit OFFSET :offset''',
+            dict(needle=needle, direction=direction, video=video_id, frame=frame_id, limit=limit, offset=offset))
+
+    @staticmethod
+    def _texts(row):
+        return ([line['text'] for line in json.loads(row[key])] for key in ('old_lines', 'new_lines'))
+
     def _search_changes(self, needle, video_id, limit, offset, direction):
-        # NULL denotes an absent side. Even an empty query requires at least
-        # one changed line on the requested side. Page before reading OCR JSON.
-        scope = 'AND f.video_id=:video' if video_id is not None else ''
         with self.db() as db:
-            rows = db.execute(f'''
-                WITH hits AS (
-                    SELECT f.id, f.video_id, f.ms, c.previous_id
-                    FROM frames f JOIN frame_changes c ON c.frame_id=f.id
-                    WHERE f.video_id NOT IN (SELECT id FROM videos WHERE state='queued') {scope}
-                      AND ((:direction != 'removed' AND instr(c.added,:needle)>0)
-                        OR (:direction != 'added' AND instr(c.removed,:needle)>0))
-                    ORDER BY f.video_id DESC,f.ms LIMIT :limit OFFSET :offset
-                )
-                SELECT h.*, p.ms AS previous_ms, p.lines AS old_lines, f.lines AS new_lines
-                FROM hits h JOIN frames p ON p.id=h.previous_id JOIN frames f ON f.id=h.id
-                ORDER BY h.video_id DESC,h.ms''',
-                dict(needle=needle, direction=direction, video=video_id, limit=limit + 1, offset=offset)).fetchall()
+            rows = self._change_rows(db, needle, video_id, direction, limit=limit + 1, offset=offset).fetchall()
         items = []
         for row in rows[:limit]:
-            hit = dict(row)
-            before = [line['text'] for line in json.loads(hit.pop('old_lines'))]
-            after = [line['text'] for line in json.loads(hit.pop('new_lines'))]
+            before, after = self._texts(row)
             summary = change_summary(before, after, needle, direction)
+            hit = {key: row[key] for key in ('id', 'video_id', 'ms', 'previous_id', 'previous_ms')}
             items.append(dict(hit, source='changes', frame_id=hit['id'], end_ms=None, **summary))
         return items, len(rows) > limit
+
+    def edit_notes(self, query='', video_id=None, *, direction='any', frame_id=None,
+                   language='en', include_subtitles=True):
+        """Yield one Markdown section per matching edit from a single read snapshot."""
+        if direction not in DIRECTIONS or language not in notes.LABELS:
+            raise ValueError('Unknown direction or language')
+        needle = searchable(query)
+        labels = notes.LABELS[language]
+        prefix = notes.heading(labels, query, direction)
+        with self.db() as db:
+            db.execute('BEGIN')
+            rows = self._change_rows(db, needle, video_id, direction, frame_id=frame_id)
+            for (vid, name), edits in groupby(rows, key=lambda row: (row['video_id'], row['name'])):
+                prefix += notes.recording(labels, vid, name)
+                cues = iter(())
+                if include_subtitles:
+                    cues = (subtitles.Cue(*row) for row in db.execute('''SELECT ms,end_ms,text FROM cues
+                            WHERE video_id=? ORDER BY ms,id''', (vid,)))
+                for row, cue in notes.with_captions(edits, cues):
+                    before, after = self._texts(row)
+                    blocks = change_blocks(before, after, needle, direction)
+                    yield prefix + notes.edit(row['previous_ms'], row['ms'], blocks, cue)
+                    prefix = '\n'
 
     def search(self, query='', video_id=None, limit=60, offset=0, *, source='all', direction='any'):
         """Changes are an alternate view of screen frames, separate from the combined timeline."""

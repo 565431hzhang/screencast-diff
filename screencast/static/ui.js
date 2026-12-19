@@ -14,6 +14,9 @@ const messages = {
   editBefore: ['变更前', 'Before'], editAfter: ['变更后', 'After'], replay: ['回放变更', 'Replay edit'],
   noEdits: ['没有匹配的变更', 'No matching edits'], editHint: ['变更只匹配相邻画面中新增或移除的行。可切换到画面搜索。', 'Edits match lines added or removed between frames. Try searching the screen text.'],
   seeScreen: ['搜索画面', 'Search screen'],
+  exportNotes: ['导出笔记', 'Export notes'], notes: ['变更笔记', 'Edit notes'],
+  allMatches: ['全部匹配的变更', 'All matching edits'], thisEdit: ['仅当前变更', 'Selected edit only'],
+  withSubtitles: ['包含字幕', 'Include subtitles'], downloadNotes: ['下载 Markdown', 'Download Markdown'],
   optionalTrack: ['添加字幕（可选）', 'Add subtitles (optional)'], chooseTrack: ['选择字幕文件', 'Choose a subtitle file'],
   addTrack: ['添加字幕', 'Add subtitles'], replaceTrack: ['替换字幕', 'Replace subtitles'], removeTrack: ['移除字幕', 'Remove subtitles'],
   trackCount: ['条字幕', 'cues'], copyCue: ['复制字幕', 'Copy subtitle'], trackSaved: ['字幕已导入', 'Subtitles imported'],
@@ -71,6 +74,7 @@ export function toggleLanguage() {
 }
 const paths = {
   plus: 'M12 5v14M5 12h14', upload: 'M12 16V3m-5 5 5-5 5 5M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5',
+  download: 'M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4',
   play: 'M6 4 20 12 6 20Z', still: 'M3 4h18v16H3ZM3 17l6-6 5 5 3-3 4 4',
   local: 'M4 3h16a1 1 0 0 1 1 1v12H3V4a1 1 0 0 1 1-1ZM8 21h8m-4-5v5m-4-12 3 3 5-5',
   library: 'M4 4v16M9 4v16M14 6l5 14', search: 'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0Zm-2 6 6 6',

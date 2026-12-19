@@ -3,6 +3,7 @@
 import logging
 import queue
 import threading
+from itertools import chain
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -12,7 +13,7 @@ from werkzeug.exceptions import HTTPException
 
 from . import speech, speech_model, subtitles
 from .demo import DEMO_SUBTITLES, make_demo
-from .library import Library
+from .library import Library, positive_id
 from .media import ScreenReader
 from .text import diff_lines
 
@@ -238,6 +239,32 @@ def create_app(root, *, start_worker=True):
             for item in items:
                 item['preview'] = item['preview'][:2]
         return {'items': items, 'more': more}
+
+    @app.get('/api/notes.md')
+    def edit_notes():
+        args = request.args
+        allowed = {'q', 'video', 'frame', 'direction', 'language', 'subtitles'}
+        if any(key not in allowed or len(args.getlist(key)) != 1 for key in args):
+            abort(400)
+        query = args.get('q', '')
+        include = args.get('subtitles', '1')
+        if len(query) > 256 or include not in ('0', '1'):
+            abort(400)
+        try:
+            video_id = positive_id(args['video']) if 'video' in args else None
+            frame_id = positive_id(args['frame']) if 'frame' in args else None
+            sections = library.edit_notes(query, video_id, frame_id=frame_id, direction=args.get('direction', 'any'),
+                                          language=args.get('language', 'en'), include_subtitles=include == '1')
+            # Validate and check for matches before sending the download headers.
+            first = next(sections, None)
+        except ValueError:
+            abort(400)
+        if first is None:
+            abort(404)
+        response = Response(chain([first], sections), mimetype='text/markdown')
+        response.headers['Content-Disposition'] = 'attachment; filename="screencast-edits.md"'
+        response.call_on_close(sections.close)  # Release the snapshot even if the download is cancelled.
+        return response
 
     @app.get('/api/frames/<int:frame_id>')
     def frame(frame_id):

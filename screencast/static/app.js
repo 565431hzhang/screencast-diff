@@ -357,13 +357,52 @@ function showEmpty() {
   $('#fix').textContent = filtered && !failed ? t('clear') : t('library');
   $('#fix').onclick = filtered && !failed ? () => { query.value = ''; scope.value = ''; search(); } : showLibrary;
 }
-async function search({ append = false, preserve = false } = {}) {
+function openNotes(filters) {
+  const dialog = $('#notes-modal');
+  const hit = hits[active];
+  const current = $('#notes-current');
+  const include = $('#notes-subtitles');
+  const recording = filters.get('video');
+  const side = filters.get('direction');
+  const labels = [recording ? byId(Number(recording))?.name : t('all'), t(side === 'any' ? 'anyEdit' : side), filters.get('q')];
+  $('#notes-filters').textContent = labels.filter(Boolean).join(' · ');
+  $('#notes-name').textContent = byId(hit.video_id)?.name;
+  $('#notes-range').textContent = `${clock(hit.previous_ms)} → ${clock(hit.ms)}`;
+  $('#notes-all').checked = true;
+  include.checked = true;
+  function updateLink() {
+    const params = new URLSearchParams(filters);
+    if (current.checked) {
+      // An edit belongs to its newer frame, even while inspecting Before.
+      params.set('video', hit.video_id);
+      params.set('frame', hit.frame_id);
+    }
+    params.set('language', language);
+    params.set('subtitles', include.checked ? '1' : '0');
+    $('#download-notes').href = `/api/notes.md?${params}`;
+  }
+  dialog.onchange = updateLink;
+  $('#download-notes').onclick = () => dialog.close();
+  updateLink();
+  dialog.showModal();
+}
+async function search({ append = false, preserve = false, debounce = false } = {}) {
+  clearTimeout(filterTimer);
   const seq = ++searchId;
-  const params = new URLSearchParams({ q: query.value, source, offset: append ? hits.length : 0 });
-  if (scope.value) params.set('video', scope.value);
-  if (source === 'changes') params.set('direction', direction);
+  const exportNotes = $('#export-notes');
+  exportNotes.disabled = true;
+  more = false;
+  $('#more').hidden = true;
+  // Invalidate the old query immediately, before waiting for the next keystroke.
+  if (debounce) {
+    filterTimer = setTimeout(search, 180);
+    return;
+  }
+  const filters = new URLSearchParams({ q: query.value });
+  if (scope.value) filters.set('video', scope.value);
+  if (source === 'changes') filters.set('direction', direction);
   try {
-    const data = await api('search?' + params);
+    const data = await api(`search?${filters}&source=${source}&offset=${append ? hits.length : 0}`);
     if (seq !== searchId) return;
     const previous = hits[active];
     hits = append ? hits.concat(data.items) : data.items;
@@ -371,6 +410,9 @@ async function search({ append = false, preserve = false } = {}) {
     const idx = (append || preserve) && previous ? hits.findIndex(r => r.source === previous.source && r.id === previous.id) : -1;
     active = Math.max(0, idx);
     drawResults();
+    exportNotes.hidden = source !== 'changes' || !hits.length;
+    exportNotes.disabled = false;
+    exportNotes.onclick = () => openNotes(filters);
     $('#placeholder').hidden = !!hits.length;
     if (!hits.length) {
       selectionId++;
@@ -766,10 +808,7 @@ $('#next').onclick = () => select(active + 1);
 $('#prev').onclick = () => select(active - 1);
 $('#more').onclick = () => search({ append: true });
 $('#locale').onclick = () => { toggleLanguage(); localize(); refresh(); };
-query.oninput = () => {
-  clearTimeout(filterTimer);
-  filterTimer = setTimeout(() => search(), 180);
-};
+query.oninput = () => search({ debounce: true });
 scope.onchange = () => search();
 document.onkeydown = e => {
   if ($('dialog[open]') || e.target.matches('input, select, video') || e.altKey || e.metaKey || e.ctrlKey) return;

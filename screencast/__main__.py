@@ -1,11 +1,13 @@
 """Index or search a recording without starting a web server."""
 
 import argparse
+import sys
+from contextlib import closing, nullcontext
 from pathlib import Path
 
-from . import speech, speech_model, subtitles
+from . import notes, speech, speech_model, subtitles
 from .demo import DEMO_SUBTITLES, make_demo
-from .library import DIRECTIONS, SOURCES, Library
+from .library import DIRECTIONS, SOURCES, Library, positive_id
 from .media import ScreenReader
 
 
@@ -31,6 +33,14 @@ def main():
     search.add_argument('query', nargs='?', help='Omit to list every edit in changes mode')
     search.add_argument('--source', choices=SOURCES, default='all')
     search.add_argument('--direction', choices=DIRECTIONS, default='any', help='Filter changed lines by side')
+    export = commands.add_parser('notes', help='Export matching edits as Markdown')
+    export.add_argument('query', nargs='?', default='', help='Omit to include all changed lines')
+    export.add_argument('--video', type=positive_id, help='Limit to one recording ID')
+    export.add_argument('--frame', type=positive_id, help='Limit to the newer frame ID of one edit')
+    export.add_argument('--direction', choices=DIRECTIONS, default='any', help='Match lines on this side')
+    export.add_argument('--language', choices=notes.LABELS, default='en', help='Language for headings')
+    export.add_argument('--no-subtitles', action='store_true', help='Omit the accompanying captions')
+    export.add_argument('-o', '--output', type=Path, help='Create a UTF-8 file instead of writing to stdout')
     args = parser.parse_args()
     if args.command == 'search' and args.source != 'changes':
         if args.direction != 'any':
@@ -38,6 +48,23 @@ def main():
         if args.query is None:
             parser.error('a search query is required outside changes mode')
     library = Library(args.data)
+    if args.command == 'notes':
+        sections = library.edit_notes(args.query, args.video, frame_id=args.frame, direction=args.direction,
+                                      language=args.language, include_subtitles=not args.no_subtitles)
+        with closing(sections):
+            first = next(sections, None)
+            if first is None:
+                parser.error('No matching edits')
+            try:
+                with args.output.open('xb') if args.output else nullcontext(sys.stdout.buffer) as output:
+                    output.write(first.encode('utf-8'))
+                    for section in sections:
+                        output.write(section.encode('utf-8'))
+            except FileExistsError:
+                parser.error(f'{args.output} already exists. Choose another output file.')
+            except OSError as error:
+                parser.error(str(error))
+        return
     if args.command in ('speech-model', 'transcribe'):
         try:
             if args.command == 'speech-model':

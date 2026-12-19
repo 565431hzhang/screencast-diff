@@ -33,6 +33,20 @@ Choose **Edits** and search for `client_max_body_size` in the demo. The line app
 
 **变更检索**：在示例录屏中切换到「变更」，搜索 `10m`。「新增」定位到 `00:03`，「移除」定位到 `00:06`。可在「变更前 / 变更后」切换原图和文字，或点击「回放变更」从变化前两秒开始播放。清空关键词可浏览所有画面文字变化。滚动、切换窗口或识别误差也会形成变更记录。
 
+## Save edit notes as Markdown
+
+In **Edits**, search for `10m`, select **− Removed**, then choose **Export notes** → **Download Markdown**. The demo shows the edit at **00:03 → 00:06** and the explanation that starts at **00:06.500**.
+
+```diff
+-     client_max_body_size 10m;
++     client_max_body_size 100m;
+```
+
+- **All matching edits** includes every page for the current search, recording and direction. **Selected edit only** saves one transition, even when you are viewing **Before**. Both keep the full matching blocks with their original indentation and both sides of a replacement. Unchanged lines separate unrelated blocks.
+- **Include subtitles** uses the most recently started cue still active at the new frame. If none is active, it takes the first cue starting within two seconds, before the next indexed frame. Clear the checkbox for code only. The document uses the interface language for headings and keeps the original text of the recording.
+
+**变更笔记**：在「变更」搜索 `10m`，选「移除」后点击「导出笔记」。默认导出当前筛选下所有页面的匹配结果，也可选「仅当前变更」。笔记按录屏和时间排列，保留匹配代码块的前后内容与缩进。默认附上变更时的字幕，若当时没有字幕，会在下一张索引画面之前向后找最多两秒。取消「包含字幕」即可只保存代码和时间点。
+
 ## Search subtitles alongside code
 
 Try the demo and search for `upload limit`. The subtitle starts at **00:06.500**. **Play here** seeks to that exact time, while **Changes** compares the code at **00:06** to the preceding indexed image at **00:03**. Use **All**, **Screen** or **Subtitles** to filter results. Multiple cues can share a still and remain separate search results.
@@ -69,11 +83,15 @@ python -m screencast demo
 python -m screencast search client_max_body_size
 python -m screencast search --source changes
 python -m screencast search 10m --source changes --direction removed
+python -m screencast notes client_max_body_size -o limits.md
+python -m screencast notes 10m --video 1 --direction removed --language zh --no-subtitles
 python -m screencast search "upload limit" --source subtitles
 python -m screencast index recording.mp4 --interval-ms 1000 --subtitles recording.srt
 ```
 
 To attach a track to an existing video, use the `id` printed by `index`, for example `python -m screencast subtitles 1 lesson.vtt`. Add `--replace` to replace the current track. Search accepts `--source all`, `screen`, `subtitles` or `changes`. For `changes`, `--direction added` or `--direction removed` limits output to matching lines on that side. The default shows both sides of a one-line replacement.
+
+`notes` writes UTF-8 Markdown to stdout. `-o` creates a new file and leaves existing files untouched. No matches produces an error and no file. Omit the query for all edits, use `--video` for a single recording, or pass the `frame_id` of an edit search result to `--frame`. `--language zh` changes the headings; `--no-subtitles` leaves out the captions.
 
 To transcribe an indexed recording without subtitles, use the same video ID:
 
@@ -95,6 +113,6 @@ python -m unittest discover -s tests -v
 node --test tests/selection.test.mjs
 ```
 
-The selection tests use Node.js 22.12+ or 24. CI also runs `tests/browser.mjs` against a fresh Compose library in Chrome. It generates the demo, searches for edits, switches screenshots and measures when playback starts for both sides, replay and subtitles.
+The selection tests use Node.js 22.12+ or 24. CI also runs `tests/browser.mjs` against a fresh Compose library in Chrome. It generates the demo, checks the downloaded Markdown for filtered and selected edits, switches screenshots and measures when playback starts for both sides, replay and subtitles.
 
 Licensed under [Apache-2.0](LICENSE). Third-party libraries and OCR models retain their own licenses.

@@ -1,5 +1,6 @@
 // Run against a fresh Compose library. The only recording is the built-in demo.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright-core';
 
 const browser = await chromium.launch({ channel: 'chrome' });
@@ -12,6 +13,25 @@ try {
   const times = () => at('#results time').allTextContents();
   const count = n => page.waitForFunction(n => document.querySelectorAll('.result').length === n, n);
   const clock = value => page.waitForFunction(value => document.querySelector('#time').textContent === value, value);
+
+  async function downloadNotes({ current = false, captions = true } = {}) {
+    await at('#export-notes').click();
+    await at('#notes-modal').waitFor();
+    assert.ok(await at('#notes-modal').evaluate(d => d.scrollWidth <= d.clientWidth));
+    assert.ok(await at('#notes-all').isChecked());
+    assert.ok(await at('#notes-subtitles').isChecked());
+    if (current) await at('#notes-current').check();
+    if (!captions) await at('#notes-subtitles').uncheck();
+    const pending = page.waitForEvent('download');
+    await at('#download-notes').click();
+    const file = await pending;
+    assert.equal(file.suggestedFilename(), 'screencast-edits.md');
+    const doc = await readFile(await file.path(), 'utf8');
+    await file.delete();
+    await at('#notes-modal').waitFor({ state: 'hidden' });
+    console.log(`Downloaded ${current ? 'selected' : 'filtered'} notes: ${doc.match(/^### /gm)?.length} edits, ${doc.match(/^> \*\*/gm)?.length || 0} captions`);
+    return doc;
+  }
 
   // Measure the media clock on the first playing event, not the requested seek.
   async function playback(button, expected) {
@@ -53,6 +73,16 @@ try {
   await at('#next').click();
   await clock('00:06');
   const after = await at('#image').getAttribute('src');
+  const filtered = await downloadNotes();
+  assert.match(filtered, /^# Edit notes\n\nAll edits · `client_max_body_size`/);
+  assert.deepEqual(filtered.match(/^### .*$/gm), ['### 00:00 → 00:03', '### 00:03 → 00:06']);
+  assert.match(filtered, /> \*\*00:03\.250\*\* 先把请求体上限提高到 10m。/);
+  assert.match(filtered, /> \*\*00:06\.500\*\* 上传限制改为 100m/);
+  assert.doesNotMatch(filtered, /proxy_read_timeout|00:09/);
+  const single = await downloadNotes({ current: true, captions: false });
+  assert.deepEqual(single.match(/^### .*$/gm), ['### 00:03 → 00:06']);
+  assert.match(single, /-     client_max_body_size 10m;\n\+     client_max_body_size 100m;/);
+  assert.doesNotMatch(single, /^> /m);
   await page.keyboard.press('ArrowLeft');
   await clock('00:03');
   const before = await at('#image').getAttribute('src');
@@ -96,7 +126,14 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.ok(await at('#replay').isVisible());
   }
+  const removed = await downloadNotes({ current: true });
+  assert.match(removed, /^# 变更笔记\n\n匹配移除行 · `10m`/);
+  assert.deepEqual(removed.match(/^### .*$/gm), ['### 00:03 → 00:06']);
+  assert.match(removed, /-     client_max_body_size 10m;\n\+     client_max_body_size 100m;/);
+  assert.match(removed, /> \*\*00:06\.500\*\*/);
   await at('#query').fill('server_name');
+  await at('#fix').waitFor();
+  assert.equal(await at('#export-notes').isVisible(), false);
   await at('#fix').click();
   await count(4);
   assert.equal(await at('[data-source=screen]').getAttribute('aria-pressed'), 'true');
